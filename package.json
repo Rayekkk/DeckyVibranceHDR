@@ -1,6 +1,10 @@
 {
   "name": "deckyvibrancehdr",
   "version": "1.3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rayekkk/DeckyVibranceHDR.git"
+  },
   "description": "DeckyLoader plugin: saturation control for SDR and HDR content under gamescope",
   "license": "BSD-3-Clause",
   "type": "module",
