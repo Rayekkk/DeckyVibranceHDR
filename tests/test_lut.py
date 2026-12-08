@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 # https://github.com/Rayekkk/DeckyVibranceHDR
 
 """LUT maths, .cube output, LUT file caching and the native ARM worker."""

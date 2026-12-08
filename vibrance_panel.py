@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 # https://github.com/Rayekkk/DeckyVibranceHDR
 
 """Which panel the plugin is driving, and what that means for the sliders.

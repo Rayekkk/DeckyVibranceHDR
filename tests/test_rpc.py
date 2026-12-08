@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 # https://github.com/Rayekkk/DeckyVibranceHDR
 
 """main.py: every RPC answers {ok, error?, state?} (DeckyKit D2) and hands the work to the controller."""

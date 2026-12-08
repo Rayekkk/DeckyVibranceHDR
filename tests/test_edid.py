@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 # https://github.com/Rayekkk/DeckyVibranceHDR
 
 """CTA-861 data blocks read the way the kernel reads them."""

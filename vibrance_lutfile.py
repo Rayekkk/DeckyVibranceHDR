@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 # https://github.com/Rayekkk/DeckyVibranceHDR
 
 """Building the .cube files gamescope loads, and putting them on disk safely.

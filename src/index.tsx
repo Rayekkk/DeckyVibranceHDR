@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // https://github.com/Rayekkk/DeckyVibranceHDR
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
@@ -164,7 +164,7 @@ const Content: FC = () => {
         <PageHeader title="About" back={NAME} onBack={back} focus={visible} />
         <AboutPage name={NAME} version={version} license="BSD-3-Clause" source="github.com/Rayekkk/DeckyVibranceHDR"
           description="Raises color saturation in SDR and HDR, calibrated from your built-in screen."
-          notes="Copyright (c) 2026 Rayekkk. Dependency notices are included in the plugin package."
+          notes="Copyright (c) 2026 Rayek. Dependency notices are included in the plugin package."
           updates={updates} home={about.home} />
       </PageShell>
     );

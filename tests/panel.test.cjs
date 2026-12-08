@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 // The panel's real TSX with controlled hooks, RPC calls and timers (DeckyKit's frontend_harness.cjs).
 const fs = require('node:fs');
 const path = require('node:path');
