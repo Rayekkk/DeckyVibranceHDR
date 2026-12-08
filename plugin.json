@@ -12,7 +12,7 @@
       "display",
       "color"
     ],
-    "description": "Saturation control under gamescope for SDR and HDR content, calibrated from the built-in panel's EDID.",
+    "description": "Saturation control under gamescope for SDR and HDR, calibrated from the built-in panel's EDID.",
     "image": "https://raw.githubusercontent.com/Rayekkk/DeckyVibranceHDR/main/docs/store.jpg"
   }
 }
