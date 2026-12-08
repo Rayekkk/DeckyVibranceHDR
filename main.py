@@ -51,6 +51,7 @@ def plugin_version() -> str:
 
 # The state the RPCs read exists from import; _main only has to hand over
 # Decky's logger and folders before the first call is answered.
+dk_rpc.end_listener_at_eof(decky)  # else Decky 3.3.1 may SIGKILL a stop (DeckyKit DECKY-PITFALLS §1)
 _ready = asyncio.Event()
 # A refusal (bad input, or settings not loaded yet) answers with the state as it is; any other error is a bug.
 rpc = dk_rpc.boundary(decky.logger, _ready, shown=(vibrance_state.Refused,), state=lambda _: dict(state.public))
