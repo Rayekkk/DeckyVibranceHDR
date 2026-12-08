@@ -13,7 +13,8 @@ const baseState = { ready: true, reason: 'ready', sdr_enabled: true, hdr_enabled
   hdr_applied_saturation: null, sdr_look_saturation: null, sdr_error: '', sdr_look_error: '',
   hdr_error: '', settings_error: '', settings_notice: '', settings_loaded: true, generating: false,
   sdr_generating: false, conflict: '', external_display: false, hdr_supported: true,
-  sdr_min: 1, sdr_max: 3, sdr_soft_limit: 2, hdr_min: 1, hdr_max: 1.5, hdr_soft_limit: 1.3 };
+  sdr_min: 1, sdr_max: 3, sdr_soft_limit: 2, hdr_min: 1, hdr_max: 1.5, hdr_soft_limit: 1.3,
+  scope: '', games: {}, game: null };
 const ok = (over = {}) => ({ ok: true, state: { ...baseState, ...over } });
 
 /** The panel, opened and answered once with `over` on top of baseState. */
@@ -301,4 +302,69 @@ test('polls quickly while the backend works, slowly when nothing moves', async (
   h.advance(1000);
   await settle();
   assert.equal(reads(h), before + 3);
+});
+
+const GAME = { appid: '1245620', name: 'Elden Ring' };
+
+test('a running game gets the own-settings toggle; off asks before deleting them', async () => {
+  const modals = [];
+  const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });
+  h.render();
+  await settle();
+  h.respond('get_state', ok({ game: GAME }));
+  await settle();
+  let tree = h.render();
+  assert.equal(titles(tree)[0], 'This game');
+  const own = toggles(tree)[0];
+  assert.equal(own.props.label, 'Own settings for Elden Ring');
+  assert.equal(own.props.checked, false);
+  own.props.onChange(true);
+  await settle();
+  assert.deepEqual(writes(h), [['set_own_settings', true, GAME.appid]]);
+  h.respond('set_own_settings', ok({ game: GAME, scope: GAME.appid, games: { [GAME.appid]: GAME.name } }));
+  await settle();
+  tree = h.render();
+  assert.equal(toggles(tree)[0].props.checked, true);
+  assert.ok(titles(tree).includes('Games with their own settings'));
+  toggles(tree)[0].props.onChange(false);
+  await settle();
+  assert.equal(modals.length, 1);
+  assert.equal(writes(h).length, 1, 'nothing deleted before the dialog is confirmed');
+  modals[0].props.onOK();
+  await settle();
+  assert.deepEqual(writes(h)[1], ['set_own_settings', false, GAME.appid]);
+});
+
+test('a game with its own settings can be forgotten from the list', async () => {
+  const modals = [];
+  const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });
+  h.render();
+  await settle();
+  h.respond('get_state', ok({ games: { '730': 'Counter-Strike 2' } }));
+  await settle();
+  const tree = h.render();
+  assert.ok(!titles(tree).includes('This game'), 'no game is running');
+  all(tree).find(n => n.type === 'ButtonItem' && String(n.props.children).includes('Counter-Strike 2')).props.onClick();
+  modals[0].props.onOK();
+  await settle();
+  assert.deepEqual(writes(h), [['forget_game', '730']]);
+});
+
+test('the plugin reports the running game once two reads agree, also with the menu closed', async () => {
+  const Router = { MainRunningApp: undefined };
+  const h = harness({ keep: KEEP, ui: { Router }, responses: { set_game: ok(), get_state: ok() } });
+  h.exports.default();
+  await settle();
+  const games = () => h.calls.filter(c => c.name === 'set_game').map(c => c.args);
+  assert.deepEqual(games(), [['', '']], 'the first read is reported at once');
+  Router.MainRunningApp = { appid: 1245620, display_name: 'Elden Ring' };
+  h.advance(2000);
+  await settle();
+  assert.equal(games().length, 1, 'one read is not enough');
+  h.advance(2000);
+  await settle();
+  assert.deepEqual(games()[1], ['1245620', 'Elden Ring']);
+  h.advance(2000);
+  await settle();
+  assert.equal(games().length, 2, 'reported once');
 });

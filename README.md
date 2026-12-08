@@ -28,7 +28,9 @@ saved choices. Enabled settings continue working while the Quick Access Menu is 
 | **SDR saturation** | Adjusts the Steam interface and games not running in HDR, from 100–300% |
 | **HDR saturation** | Adjusts games running in HDR, from 100–150%; shown when the panel is not known to lack HDR support |
 | **Enabled** | Turns each effect on or off independently and releases its display adjustment when switched off |
-| **Back to defaults** | Switches both effects off and returns both sliders to 100% |
+| **Own settings for &lt;game&gt;** | Shown under **This game** while a game runs: gives it its own SDR and HDR settings, applied when it starts; your everyday settings return when it ends |
+| **Games with their own settings** | Lists those games; **Forget** deletes a game's own settings |
+| **Back to defaults** | Switches both effects off and returns both sliders to 100% (while a game's own settings are in use, only that game's) |
 | **About** | Version, author and license; its **Updates** section checks for a release and downloads its installable ZIP, and keeps progress and results when the menu is reopened |
 
 The menu explains clipping limits and failed changes. Background checks reapply
@@ -159,8 +161,8 @@ setting. A newer colour table supplied by another tool is preserved. If SDR was
 already enabled at startup and its earlier baseline is unknown, it returns to
 gamescope's native-gamut default.
 
-**Back to defaults** switches both effects off and sets both sliders to 100%.
-It also cancels older changes that have not yet been sent. Restoration failures
+**Back to defaults** switches both effects off and sets both sliders to 100%;
+while a game's own settings are in use, only those are reset. It also cancels older changes that have not yet been sent. Restoration failures
 stay visible and are retried while the plugin is running.
 
 ### Status and recovery

@@ -29,6 +29,7 @@ hands over the logger and folders; nothing here imports `decky`.
 
 import asyncio
 import os
+import re
 import shutil
 import time
 from contextlib import asynccontextmanager
@@ -43,7 +44,7 @@ import vibrance_panel
 import vibrance_settings
 import vibrance_state
 from vibrance_state import (
-    DEFAULT_SETTINGS, HDR_MAX, HDR_MIN, LOG, SAT_DEFAULT, SDR_MAX_WIDE, SDR_MIN, state)
+    DEFAULT_SETTINGS, HDR_MAX, HDR_MIN, LOG, MAX_GAMES, SAT_DEFAULT, SDR_MAX_WIDE, SDR_MIN, state)
 import vibrance_x11
 from vibrance_x11 import ATOM_SDR_WIDENESS
 
@@ -132,16 +133,63 @@ def _boottime() -> float:
         return time.monotonic()
 
 
-def _setting(key, default):
-    """Treat each damaged field independently; old numeric ranges still migrate."""
+def _setting(key, default, source=None):
+    """Treat each damaged field independently; old numeric ranges still migrate.
+
+    *source* is a game's saved entry; the everyday values are the file's top level."""
     try:
-        value = vibrance_settings.saved.get(key, default)
+        value = (vibrance_settings.saved if source is None else source).get(key, default)
         if isinstance(default, bool):
             return value if isinstance(value, bool) else default
         return vibrance_state.clamp(value, SDR_MIN if key.startswith("sdr") else HDR_MIN,
                       SDR_MAX_WIDE if key.startswith("sdr") else HDR_MAX)
     except (ValueError, TypeError, AttributeError, OverflowError):
         return default
+
+
+# Steam app ids, also the large ones of non-Steam shortcuts (32 bits).
+APPID = re.compile(r"[1-9][0-9]{0,9}")
+
+
+def _game_name(name, appid) -> str:
+    name = " ".join(name.split())[:100] if isinstance(name, str) else ""
+    return name or f"App {appid}"
+
+
+def _saved_games() -> dict:
+    """The games with settings of their own; a damaged entry is dropped, a damaged field gets its default."""
+    games = vibrance_settings.saved.get("games")
+    if not isinstance(games, dict):
+        return {}
+    kept = {}
+    for appid, game in games.items():
+        if len(kept) < MAX_GAMES and APPID.fullmatch(appid) and isinstance(game, dict):
+            kept[appid] = {"name": _game_name(game.get("name"), appid),
+                           **{key: _setting(key, fallback, game) for key, fallback in DEFAULT_SETTINGS.items()}}
+    return kept
+
+
+def _live_values() -> dict:
+    return {key: state.public[key] for key in DEFAULT_SETTINGS}
+
+
+def _settings_values() -> dict:
+    """What settings.json holds: the everyday values at the top level (as before games had their own), each
+    game's own under "games" - so a crash during a game never leaves its values as the everyday ones."""
+    games = {appid: dict(game) for appid, game in state.games.items()}
+    scope = state.public["scope"]
+    values = _live_values()
+    if scope and scope in games and state.everyday is not None:
+        games[scope].update(values)
+        values = dict(state.everyday)
+    # Written once there is a game, then always (a save merges over the file, so {} must replace the last one).
+    if games or "games" in vibrance_settings.saved:
+        values["games"] = games
+    return values
+
+
+def _publish_games() -> None:
+    state.public["games"] = {appid: game["name"] for appid, game in state.games.items()}
 
 
 # ── talking to gamescope ───────────────────────────────────────────────────────
@@ -182,14 +230,8 @@ class Controller:
                 if saturation is not None:
                     self._schedule_save()
                 return dict(state.public)
-            if (enabled and not state.public["sdr_enabled"]
-                    and not state.public["sdr_applied"] and state.last_sdr_attempted is None
-                    and not state.disconnected):
-                # With a write of ours possibly on the atom, it is not a
-                # baseline; a failed read keeps the one already known.
-                live = await _offload(vibrance_x11.read_float_atom, ATOM_SDR_WIDENESS)
-                if live is not None:
-                    state.sdr_baseline = live
+            if enabled and not state.public["sdr_enabled"]:
+                await Controller._capture_sdr_baseline()
             state.public["sdr_enabled"] = enabled
             if not enabled:
                 Controller._invalidate_sdr_jobs()
@@ -278,7 +320,108 @@ class Controller:
             await _offload(vibrance_effects.release_look, "hdr")
             return dict(state.public)
 
+    async def set_game(self, appid, name="") -> dict:
+        """The panel saw a game start or end ("" for none): one with settings of its own gets them, any other
+        the everyday ones."""
+        game = None
+        if appid != "":
+            if not isinstance(appid, str) or not APPID.fullmatch(appid):
+                raise Refused("invalid game")
+            game = {"appid": appid, "name": _game_name(name, appid)}
+        async with _mutation() as allowed:
+            if not allowed:
+                return dict(state.public)
+            state.game = game
+            state.public["game"] = dict(game) if game else None
+            await self._switch_scope(appid if appid in state.games else "")
+            return dict(state.public)
+
+    async def set_own_settings(self, enabled: bool, appid) -> dict:
+        """On: the running game gets settings of its own, starting as the ones on screen. Off: they are deleted."""
+        if not isinstance(enabled, bool):
+            raise Refused("enabled must be a boolean")
+        async with _mutation() as allowed:
+            if not allowed:
+                return dict(state.public)
+            if state.game is None or appid != state.game["appid"]:
+                raise Refused("the running game changed; check the settings and try again")
+            if enabled:
+                if appid not in state.games:
+                    if len(state.games) >= MAX_GAMES:
+                        raise Refused(f"at most {MAX_GAMES} games can have their own settings; forget one first")
+                    state.games[appid] = {"name": state.game["name"], **_live_values()}
+                await self._switch_scope(appid)
+            elif appid in state.games:
+                await self._switch_scope("")
+                del state.games[appid]
+            _publish_games()
+            self._schedule_save()
+            return dict(state.public)
+
+    async def forget_game(self, appid) -> dict:
+        async with _mutation() as allowed:
+            if not allowed:
+                return dict(state.public)
+            if not isinstance(appid, str) or appid not in state.games:
+                raise Refused("that game has no settings of its own")
+            if state.public["scope"] == appid:
+                await self._switch_scope("")
+            del state.games[appid]
+            _publish_games()
+            self._schedule_save()
+            return dict(state.public)
+
     # ── internals ──────────────────────────────────────────────────────────────
+
+    @staticmethod
+    async def _capture_sdr_baseline():
+        """Before SDR goes on: what the atom holds is what switching it off puts back. With a write of ours
+        possibly on the atom it is not a baseline; a failed read keeps the one already known."""
+        if (not state.public["sdr_applied"] and state.last_sdr_attempted is None
+                and not state.disconnected):
+            live = await _offload(vibrance_x11.read_float_atom, ATOM_SDR_WIDENESS)
+            if live is not None:
+                state.sdr_baseline = live
+
+    async def _switch_scope(self, scope):
+        """Make *scope*'s values the live ones ("" the everyday ones), keeping the current ones in their place.
+        Runs under the mutation lock."""
+        current = state.public["scope"]
+        if scope == current:
+            return
+        live = _live_values()
+        if current in state.games:
+            state.games[current].update(live)
+        elif not current:
+            state.everyday = live
+        target = (state.everyday or live) if not scope else state.games[scope]
+        values = {key: target[key] for key in DEFAULT_SETTINGS}
+        state.public["scope"] = scope
+        if not scope:
+            state.everyday = None
+        _publish_games()
+        vibrance_state.logger.info(f"{LOG} game {state.game['appid'] if state.game else 'none'}: "
+                                   f"{'its own settings' if scope else 'the everyday settings'}")
+        if values != live:
+            await self._apply_values(values)
+        self._schedule_save()
+
+    async def _apply_values(self, values):
+        """Put a whole set of values on screen, as the toggles and sliders would one by one. Only a half whose
+        values changed is touched: a LUT build costs a third of a second."""
+        values["sdr_saturation"] = vibrance_state.clamp(values["sdr_saturation"], SDR_MIN, state.public["sdr_max"])
+        sdr = any(values[key] != state.public[key] for key in ("sdr_enabled", "sdr_saturation"))
+        hdr = any(values[key] != state.public[key] for key in ("hdr_enabled", "hdr_saturation"))
+        if sdr:
+            Controller._invalidate_sdr_jobs()
+        if hdr:
+            Controller._invalidate_hdr_jobs()
+        if values["sdr_enabled"] and not state.public["sdr_enabled"] and not state.public["external_display"]:
+            await Controller._capture_sdr_baseline()
+        state.public.update(values)
+        # Disconnected: connecting applies them. Docked: the built-in panel coming back does.
+        if not state.disconnected and not state.public["external_display"]:
+            await self._apply_both(sdr=sdr, hdr=hdr)
 
     @staticmethod
     def _save(values=None) -> None:
@@ -287,8 +430,7 @@ class Controller:
                 raise RuntimeError("settings have not loaded; refusing to overwrite the saved file")
             if values is not None and state.unloading:
                 return  # an older snapshot; unload's final flush has the newest values
-            vibrance_settings.write(settings_path, values if values is not None else
-                                    {key: state.public[key] for key in DEFAULT_SETTINGS})
+            vibrance_settings.write(settings_path, values if values is not None else _settings_values())
 
     @staticmethod
     def _write_settings(values=None) -> str:
@@ -326,7 +468,7 @@ class Controller:
             async with state.mutation_lock:
                 if token != state.save_generation or state.unloading:
                     return
-                values = {key: state.public[key] for key in DEFAULT_SETTINGS}
+                values = _settings_values()
             # fsync/replace may be slow. They must not hold the control lock.
             error = await _offload(Controller._write_settings, values)
             async with state.mutation_lock:
@@ -708,23 +850,23 @@ class Controller:
                     state.sdr_baseline = live
             await self._apply_both()
 
-    async def _apply_both(self, retry_sdr=False, retry_hdr=False):
-        """Put both halves where the settings say; retry_* keeps a pending
-        look instead of rebuilding it."""
-        if state.public["sdr_enabled"]:
+    async def _apply_both(self, retry_sdr=False, retry_hdr=False, sdr=True, hdr=True):
+        """Put both halves (or only *sdr* / *hdr*) where the settings say;
+        retry_* keeps a pending look instead of rebuilding it."""
+        if sdr and state.public["sdr_enabled"]:
             await _offload(vibrance_effects.apply_sdr)
             if retry_sdr:
                 self._retry_pending_looks("sdr")
             else:
                 self._schedule_look("sdr")
-        else:
+        elif sdr:
             await _offload(vibrance_effects.release_sdr)
-        if state.public["hdr_enabled"] and state.public["hdr_supported"]:
+        if hdr and state.public["hdr_enabled"] and state.public["hdr_supported"]:
             if retry_hdr:
                 self._retry_pending_looks("hdr")
             else:
                 self._schedule_look("hdr")
-        else:
+        elif hdr:
             if state.public["hdr_enabled"]:
                 Controller._invalidate_hdr_jobs()
             await _offload(vibrance_effects.release_look, "hdr")
@@ -827,6 +969,9 @@ class Controller:
         # to the widest one; vibrance_panel.configure_for_panel narrows them once it knows.
         for key, fallback in DEFAULT_SETTINGS.items():
             state.public[key] = _setting(key, fallback)
+        # The everyday values come first; the panel's report of the running game switches to its own.
+        state.games, state.everyday, state.public["scope"] = _saved_games(), None, ""
+        _publish_games()
         state.settings_loaded = state.public["settings_loaded"] = True
         # Persist repaired/migrated fields even if no gamescope session arrives.
         self._schedule_save()

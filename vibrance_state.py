@@ -55,6 +55,9 @@ DEFAULT_SETTINGS = {
     "hdr_saturation": SAT_DEFAULT,
 }
 
+# Games with settings of their own, at most (as DeckyEQ): settings.json stays small.
+MAX_GAMES = 200
+
 
 class Refused(ValueError):
     """A change the plugin cannot make now; its message is shown to the user."""
@@ -87,6 +90,7 @@ class PluginState:
         'foreign_active_ticks', 'look_failures', 'disconnected', 'session_identity',
         'connect_ours', 'reassert_generation', 'resume_event', 'sdr_neutral_atom',
         'sdr_atom_span', 'display_scan_logged', 'look_errors_logged',
+        'everyday', 'games', 'game',
     )
 
     def __init__(self):
@@ -123,6 +127,9 @@ class PluginState:
             "hdr_min": HDR_MIN,
             "hdr_max": HDR_MAX,
             "hdr_soft_limit": HDR_SOFT_LIMIT,
+            "scope": "",    # "" for the everyday settings, else the app id whose own ones are live
+            "games": {},    # app id -> name, of the games with settings of their own
+            "game": None,   # the running game, as the panel last reported it
         }
         self.sdr_baseline = None        # whatever the atom held before we touched it
         self.last_sdr_written = None    # to notice someone else writing the same atom
@@ -163,6 +170,11 @@ class PluginState:
         self.sdr_neutral_atom, self.sdr_atom_span = 1.0, 2.0
         self.display_scan_logged = None  # what _pick_display last logged
         self.look_errors_logged = {}     # LUT prefix -> build failure last logged
+
+        # Per-game settings: the live values are always in `public` (whose they are: public["scope"]).
+        self.everyday = None   # the everyday values while a game's own ones are live
+        self.games = {}        # app id -> {"name", and every DEFAULT_SETTINGS key}
+        self.game = None       # {"appid", "name"} of the running game, or None
 
     def set_error(self, component: str, message: str = "") -> None:
         """An operation may clear only its own error, never another half's."""

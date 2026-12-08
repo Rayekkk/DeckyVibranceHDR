@@ -6,6 +6,9 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 ### ✨ Added
 
+- **Per-game settings:** **Own settings for &lt;game&gt;** under **This game** gives the running game its own SDR and
+  HDR settings, starting from the ones on screen. They apply when the game starts, and your everyday settings come back
+  when it ends. **Games with their own settings** lists them with a **Forget** button.
 - **Updates:** a new version is found by itself (when Decky starts, then once a day) and shown in a green banner at
   the top of the plugin.
 - **Updates:** Decky's own update badge and **Update** button appear for the plugin, whichever store is selected.

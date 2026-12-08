@@ -7,6 +7,7 @@ import {
   Field,
   PanelSection,
   PanelSectionRow,
+  Router,
   SliderField,
   staticClasses,
   ToggleField,
@@ -14,10 +15,12 @@ import {
 import { FC, ReactNode, useEffect, useState } from "react";
 import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "./about";
 import { Result, settle } from "./result";
-import { ActionButton, colors, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "./ui";
+import { ActionButton, colors, confirmAction, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "./ui";
 import { createWriteQueue } from "./writeQueue";
 
 const NAME = "Decky Vibrance HDR";
+
+interface Game { appid: string; name: string }
 
 interface State {
   ready: boolean;
@@ -48,6 +51,12 @@ interface State {
   hdr_min: number;
   hdr_max: number;
   hdr_soft_limit: number;
+  /** "" for the everyday settings, or the app id of the running game whose own settings are live. */
+  scope: string;
+  /** App id -> name of the games with settings of their own. */
+  games: Record<string, string>;
+  /** The running game, as the panel last reported it. */
+  game: Game | null;
 }
 
 const getState = callable<[], Result<State>>("get_state");
@@ -56,6 +65,11 @@ const setHdrEnabled = callable<[boolean, number], Result<State>>("set_hdr_enable
 const setSdrSaturation = callable<[number], Result<State>>("set_sdr_saturation");
 const setHdrSaturation = callable<[number], Result<State>>("set_hdr_saturation");
 const resetAll = callable<[], Result<State>>("reset");
+const setGame = callable<[string, string], Result<State>>("set_game");
+const setOwnSettings = callable<[boolean, string], Result<State>>("set_own_settings");
+const forgetGame = callable<[string], Result<State>>("forget_game");
+const GAME_POLL_MS = 2000;
+const FORGET = "Its own SDR and HDR settings are deleted. The game uses your everyday settings again.";
 const getVersion = callable<[], Result<never> & { version?: string; home?: string }>("get_version");
 const checkForUpdates = callable<[], UpdateCheck>("check_for_updates");
 const performUpdate = callable<[string], UpdateDownload>("perform_update");
@@ -102,6 +116,7 @@ const Content: FC = () => {
   const [page, setPage] = useState<"main" | "about">("main");
   const [left, setLeft] = useState(false);  // About was just closed: its row takes the focus back.
   const [about, setAbout] = useState(installed);
+  const [ownKey, setOwnKey] = useState(0);  // Remounts the toggle when its dialog is cancelled, putting it back.
   const visible = useQuickAccessVisible();
   useEffect(() => {
     let live = true;
@@ -155,6 +170,12 @@ const Content: FC = () => {
       return queue.write(`${half}-toggle`, () => set(v, saturation),
         { patch: { [`${half}_enabled`]: v, [`${half}_saturation`]: saturation }, supersedes: [`${half}_saturation`] });
     };
+
+  // Off deletes a game's own settings, so it asks first (UI.md §6).
+  const setOwn = (on: boolean, appid: string) =>
+    queue.write("own", () => setOwnSettings(on, appid), { patch: { scope: on ? appid : "" } });
+  const confirmForget = (appid: string, name: string, forget: () => unknown, onCancel?: () => void) =>
+    confirmAction(`Forget the settings for ${name}?`, FORGET, "Forget", () => void forget(), { destructive: true, onCancel });
 
   const version = about.version || "—";
   if (page === "about") {
@@ -267,6 +288,26 @@ const Content: FC = () => {
         </PanelSection>
       )}
 
+      {!state.external_display && state.game && (() => {
+        const game = state.game;
+        const own = state.scope === game.appid;
+        return (
+          <PanelSection title="This game">
+            <PanelSectionRow>
+              <ToggleField
+                key={ownKey}
+                label={`Own settings for ${game.name}`}
+                description={why("own", own ? "SDR and HDR changes apply to this game only."
+                  : "This game uses your everyday settings.")}
+                checked={own}
+                onChange={on => on ? void setOwn(true, game.appid)
+                  : confirmForget(game.appid, game.name, () => setOwn(false, game.appid), () => setOwnKey(k => k + 1))}
+              />
+            </PanelSectionRow>
+          </PanelSection>
+        );
+      })()}
+
       {!state.external_display && (
       <PanelSection title="SDR saturation">
         <PanelSectionRow>
@@ -372,10 +413,23 @@ const Content: FC = () => {
       </PanelSection>
       )}
 
+      {Object.keys(state.games ?? {}).length > 0 && (
+        <PanelSection title="Games with their own settings">
+          {Object.entries(state.games ?? {}).map(([appid, name]) => (
+            <PanelSectionRow key={appid}>
+              <ActionButton description={why(`forget:${appid}`)}
+                onClick={() => confirmForget(appid, name, () => queue.write(`forget:${appid}`, () => forgetGame(appid)))}>
+                Forget {name}
+              </ActionButton>
+            </PanelSectionRow>
+          ))}
+        </PanelSection>
+      )}
+
       <PanelSection title="Reset">
         <PanelSectionRow>
           <ActionButton
-            description={why("reset")}
+            description={why("reset", state.scope ? "Only this game's settings are reset." : undefined)}
             onClick={() => queue.write("reset", resetAll, {
               patch: { sdr_enabled: false, hdr_enabled: false, sdr_saturation: 1, hdr_saturation: 1 },
               supersedes: ["sdr_saturation", "hdr_saturation", "sdr-toggle", "hdr-toggle"] })}
@@ -400,12 +454,35 @@ const VibranceIcon: FC = () => (
 
 export default definePlugin(() => {
   updates.watch();
+  // Runs while the QAM is closed too: a game with its own settings gets them within seconds of starting. A change of
+  // game (or none) counts once two reads in a row agree: launchers and restarts blip (as in DeckyEQ).
+  // shortcut: a backend restarted without its panel would forget the game until the next change; Decky reloads both.
+  let seen: string | null = null, reported: string | null = null, sending = false, closed = false;
+  const check = () => {
+    let app: typeof Router.MainRunningApp;
+    try { app = Router.MainRunningApp; } catch { return; }  // A Steam update may move the router.
+    const appid = app ? String(app.appid) : "";
+    if (seen !== null && appid !== seen) { seen = appid; return; }
+    seen = appid;
+    if (appid === reported || sending) return;
+    sending = true;
+    void settle(setGame(appid, app?.display_name ?? "")).then(result => {
+      sending = false;
+      if (closed) return;
+      reported = result.ok ? appid : null;  // Refused (settings still loading) or unanswered: the next tick retries.
+      if (result.ok) void queue.read();
+    });
+  };
+  check();
+  const watch = setInterval(check, GAME_POLL_MS);
   return {
     name: NAME,
     titleView: <div className={staticClasses.Title}>{NAME}</div>,
     content: <Content />,
     icon: <VibranceIcon />,
     onDismount() {
+      closed = true;
+      clearInterval(watch);
       queue.dispose();
       updates.dispose();
       /* the backend restores both settings in _unload */

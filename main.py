@@ -95,6 +95,18 @@ class Plugin:
     async def reset(self) -> dict:
         return dk_rpc.ok(await controller.reset())
 
+    @rpc
+    async def set_game(self, appid: str, name: str = "") -> dict:
+        return dk_rpc.ok(await controller.set_game(appid, name))
+
+    @rpc
+    async def set_own_settings(self, enabled: bool, appid: str) -> dict:
+        return dk_rpc.ok(await controller.set_own_settings(enabled, appid))
+
+    @rpc
+    async def forget_game(self, appid: str) -> dict:
+        return dk_rpc.ok(await controller.forget_game(appid))
+
     async def _main(self):
         try:
             vibrance_state.logger = decky.logger
