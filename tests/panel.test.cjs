@@ -40,7 +40,7 @@ const labels = tree => all(tree).filter(n => n.type === 'Field').map(n => n.prop
 const fields = (tree, label) => all(tree).filter(n => n.type === 'Field' && n.props.label === label);
 const sliders = tree => all(tree).filter(n => n.type === 'SliderField');
 const toggles = tree => all(tree).filter(n => n.type === 'ToggleField');
-const writes = h => h.calls.filter(c => c.name !== 'get_state' && c.name !== 'get_version').map(c => [c.name, ...c.args]);
+const writes = h => h.calls.filter(c => c.name !== 'check_for_updates').filter(c => c.name !== 'get_state' && c.name !== 'get_version').map(c => [c.name, ...c.args]);
 const aboutRows = tree => all(tree).filter(n => n.type?.name === 'SectionLink');
 const aboutSections = tree => all(tree).filter(n => n.type === 'PanelSection' && n.key !== undefined).map(n => n.key);
 const reads = h => h.calls.filter(c => c.name === 'get_state').length;

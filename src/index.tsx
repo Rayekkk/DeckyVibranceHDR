@@ -12,7 +12,7 @@ import {
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useEffect, useState } from "react";
-import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection } from "./about";
+import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "./about";
 import { Result, settle } from "./result";
 import { ActionButton, colors, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "./ui";
 import { createWriteQueue } from "./writeQueue";
@@ -214,6 +214,7 @@ const Content: FC = () => {
 
   return (
     <>
+      <UpdateBanner controller={updates} onOpen={() => setPage("about")} />
       {(connectionError || state.settings_error || state.settings_notice) && <PanelSection title="Connection and settings">
         {connectionError && <PanelSectionRow>
           <Field label={connectionLabel(connectionError)} description={connectionError} /></PanelSectionRow>}
@@ -397,14 +398,17 @@ const VibranceIcon: FC = () => (
   </svg>
 );
 
-export default definePlugin(() => ({
-  name: NAME,
-  titleView: <div className={staticClasses.Title}>{NAME}</div>,
-  content: <Content />,
-  icon: <VibranceIcon />,
-  onDismount() {
-    queue.dispose();
-    updates.dispose();
-    /* the backend restores both settings in _unload */
-  },
-}));
+export default definePlugin(() => {
+  updates.watch();
+  return {
+    name: NAME,
+    titleView: <div className={staticClasses.Title}>{NAME}</div>,
+    content: <Content />,
+    icon: <VibranceIcon />,
+    onDismount() {
+      queue.dispose();
+      updates.dispose();
+      /* the backend restores both settings in _unload */
+    },
+  };
+});

@@ -91,16 +91,13 @@ switch back in **Decky Settings → General → Store channel → Default**.
 ### Updating
 
 1. Open **About → Check for updates** (at the bottom of the plugin's menu).
-2. If a newer release is available, choose **Download <version>**.
-3. Wait for **<version> downloaded** and note the file path after **Saved to**.
-4. Install that file as in [Installation](#installation): **Decky → Settings → Developer**,
-   **Browse** next to **Install Plugin from ZIP File**, **Continue** on Decky's warning,
-   then pick the file and confirm (turn on **Developer mode** under **General** first
-   if that page is missing). Decky replaces the installed version itself; there is
-   no need to uninstall first.
-5. Reopen the plugin and check your saved choices.
+2. If a newer release is available, choose **Update to <version>**. The ZIP is checked, saved to your Downloads
+   folder and Decky's install window opens.
+3. Confirm it. Decky replaces the installed version itself; there is no need to uninstall first. If you closed the
+   window, **Install <version>** opens it again.
+4. Reopen the plugin and check your saved choices.
 
-**Downloading does not install the update.** Settings are stored outside the installed
+**Nothing is installed until you confirm.** Settings are stored outside the installed
 plugin folder, in `~/homebrew/settings/DeckyVibranceHDR/settings.json`, so they
 survive replacing the plugin and even uninstalling it. To remove them too, delete
 that folder.

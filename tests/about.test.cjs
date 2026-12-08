@@ -63,7 +63,7 @@ test('the updater uses this plugin\'s RPCs and stops when the plugin unloads', a
   const h = harness({ keep: ['SectionLink', 'AboutPage', 'PageHeader'], responses: { get_state: { ok: true, state },
     get_version: VERSION, check_for_updates: { ok: true, current_version: '1.2.0', latest_version: '2.0.0',
       update_available: true, download_available: true },
-    perform_update: { ok: true, path: '/home/deck/Downloads/DeckyVibranceHDR-2.0.0.zip', version: '2.0.0' } } });
+    perform_update: { ok: true, path: '/home/deck/Downloads/DeckyVibranceHDR-2.0.0.zip', sha256: 'ab', plugin: 'X', version: '2.0.0' } } });
   h.render();
   await settle();
   of(h.render(), 'SectionLink').props.onOpen();
