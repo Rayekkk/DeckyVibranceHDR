@@ -6,6 +6,7 @@
     "url": "git+https://github.com/Rayekkk/DeckyVibranceHDR.git"
   },
   "description": "Saturation control under gamescope for SDR and HDR, calibrated from the built-in panel's EDID.",
+  "author": "Rayek",
   "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {
