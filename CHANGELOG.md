@@ -2,7 +2,7 @@
 
 All notable changes to Decky Vibrance HDR, newest first.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-08
 
 ### ✨ Added
 
@@ -15,7 +15,8 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 ### 🔧 Changed
 
-- **Updates:** **Update to <version>** downloads the release and opens Decky's install window; no more installing
+- **Reset:** while a game's own settings are in use, **Back to defaults** resets only that game's settings.
+- **Updates:** **Update to &lt;version&gt;** downloads the release and opens Decky's install window; no more installing
   the ZIP by hand.
 
 ## [1.3.0] - 2026-10-30
@@ -52,7 +53,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 **Updates**
 - Wording now matches the other plugins: **Installed version**, **Checking GitHub…**,
-  **Download <version>** and **<version> downloaded**, with the saved file shown as `~/Downloads/…` and a shorter
+  **Download &lt;version&gt;** and **&lt;version&gt; downloaded**, with the saved file shown as `~/Downloads/…` and a shorter
   install hint.
 - A failed check or download shows **Could not complete** with the reason in the section instead of a
   message over the screen.
