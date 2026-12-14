@@ -52,8 +52,16 @@
  * - A backend in Rust (plugin.json "decky_reloaded.backend"): every listed program must exist and be newer than every
  *   file of backend/ (its src, dk, drl-plugin, Cargo.toml and Cargo.lock; target/ aside), so a ZIP never ships a
  *   binary built from older code: bin/ is ignored by git, which cannot tell.
+ * - Such a backend ships third_party/rust/THIRD-PARTY-LICENSES.txt: from `cargo metadata` and `cargo tree` (Cargo.lock,
+ *   features applied, each processor plugin.json lists) every crate the backend package reaches through normal
+ *   dependencies (not dev or build ones), the workspace's own crates aside, with name, version, SPDX licence,
+ *   repository and the full text of each LICENSE, LICENCE, COPYING or NOTICE file in its folder (a crate without one
+ *   says so), then musl's and Rust's standard library notices (the binaries are static). A licence that
+ *   backend/deny.toml's [licenses] allow list does not permit, or no SPDX licence at all, fails the build (cargo deny
+ *   checks the same in check-rust.sh).
  * - With --release: `git status` must show no change (nor untracked file) in decky.files, plugin.json,
- *   package(-lock).json, CHANGELOG.md, src/, scripts/, rollup.config.js and tsconfig.json; no git = refused
+ *   package(-lock).json, CHANGELOG.md, src/, scripts/, rollup.config.js, tsconfig.json and backend/ (target/
+ *   aside: the Rust sources bin/ is built from); no git = refused
  *   (DeckyVibranceHDR verify_package.py).
  * - Unknown arguments are refused; imported as a module (for tests), nothing runs.
  *
@@ -297,6 +305,111 @@ export function staleBackend(repoRoot, manifest) {
   return "";
 }
 
+/** Whether an SPDX expression ("MIT OR Apache-2.0", "(A AND B)", "X WITH exception", legacy "A/B") holds when only
+ * the licences in `allow` may be used; throws on a malformed expression. */
+export function spdxAllowed(expression, allow) {
+  const tokens = expression.replace(/\//g, " OR ").match(/[()]|[^\s()]+/g) ?? [];
+  let at = 0;
+  const peek = () => tokens[at]?.toUpperCase();
+  const term = () => {
+    const token = tokens[at++];
+    if (token === "(") {
+      const value = any();
+      if (tokens[at++] !== ")") throw new Error(`unbalanced "(" in ${expression}`);
+      return value;
+    }
+    if (!token || token === ")" || ["AND", "OR", "WITH"].includes(token.toUpperCase()))
+      throw new Error(`malformed SPDX expression: ${expression}`);
+    if (peek() !== "WITH") return allow.includes(token);
+    at++;
+    const exception = tokens[at++] ?? fail(`malformed SPDX expression: ${expression}`);
+    return allow.includes(`${token} WITH ${exception}`) || allow.includes(token);  // an exception only adds rights
+  };
+  const all = () => { let value = term(); while (peek() === "AND") { at++; value = term() && value; } return value; };
+  const any = () => { let value = all(); while (peek() === "OR") { at++; value = all() || value; } return value; };
+  const value = any();
+  if (at !== tokens.length) throw new Error(`malformed SPDX expression: ${expression}`);
+  return value;
+}
+
+const MUSL_AND_STD = `musl libc (statically linked into every bin/backend-* program)
+License: MIT
+Repository: https://git.musl-libc.org/cgit/musl
+
+Copyright © 2005-2020 Rich Felker, et al.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+${"=".repeat(100)}
+Rust standard library (std, core, alloc; statically linked)
+License: MIT OR Apache-2.0
+Repository: https://github.com/rust-lang/rust
+`;
+
+/** third_party/rust/THIRD-PARTY-LICENSES.txt of a Rust backend, or "" for a plugin without one. `cargo` runs cargo
+ * (arguments, cwd) and returns its output. What is linked comes from `cargo tree` (features applied): `cargo
+ * metadata`'s resolve also lists optional dependencies no feature turns on (rustls-webpki's ring). */
+export function rustLicences(repoRoot, manifest, cargo = (args, cwd) => execFileSync("cargo", args,
+  { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 })) {
+  const cpus = Object.keys(manifest.decky_reloaded?.backend ?? {}).sort();
+  if (!cpus.length) return "";
+  const backend = resolve(repoRoot, "backend");  // absolute: cargo runs inside it
+  if (!existsSync(join(backend, "Cargo.toml"))) fail("plugin.json lists a Rust backend but backend/Cargo.toml is missing");
+  if (!existsSync(join(backend, "deny.toml"))) fail("backend/deny.toml is missing (kit sync)");
+  const licences = readFileSync(join(backend, "deny.toml"), "utf8").split(/^\[/m).find(s => s.startsWith("licenses]"));
+  const allow = [.../^\s*allow\s*=\s*\[([^\]]*)\]/m.exec(licences ?? "")?.[1].matchAll(/"([^"]+)"/g) ?? []].map(m => m[1]);
+  if (!allow.length) fail("backend/deny.toml has no [licenses] allow list");
+  const crates = new Map();  // package id -> cargo metadata package
+  for (const cpu of cpus) {
+    const target = `${cpu}-unknown-linux-musl`, run = (...args) => {
+      try {
+        return cargo([...args, "--locked", "--manifest-path", join(backend, "Cargo.toml")], backend);
+      } catch (e) {
+        return fail(`cargo ${args[0]} failed for ${cpu}: ${String(e.stderr || e.message).trim().split("\n").at(-1)}`);
+      }
+    };
+    const metadata = JSON.parse(run("metadata", "--format-version", "1", "--filter-platform", target));
+    const own = new Set(metadata.workspace_members);
+    const root = metadata.packages.find(p => p.id === metadata.resolve.root)
+      ?? fail("backend/Cargo.toml has no [package] (the backend)");
+    // normal edges only: dev dependencies are never linked, build dependencies run at build time only
+    const linked = new Set(run("tree", "-p", `${root.name}@${root.version}`, "-e", "normal", "--target", target,
+      "--prefix", "none", "-f", "{p}").split("\n").map(line => /^(\S+) v(\S+)/.exec(line)?.slice(1).join(" ")));
+    for (const p of metadata.packages)
+      if (!own.has(p.id) && linked.has(`${p.name} ${p.version}`)) crates.set(p.id, p);
+  }
+  const rule = "=".repeat(100);
+  const sections = [...crates.values()].sort((a, b) => `${a.name} ${a.version}` < `${b.name} ${b.version}` ? -1 : 1)
+    .map(crate => {
+      const where = `${crate.name} ${crate.version}`;
+      if (!crate.license) fail(`Rust crate ${where} has no SPDX licence expression`);
+      let ok;
+      try { ok = spdxAllowed(crate.license, allow); } catch (e) { fail(`Rust crate ${where}: ${e.message}`); }
+      if (!ok) fail(`Rust crate ${where} is ${crate.license}, which backend/deny.toml does not allow (${allow.join(", ")})`);
+      const folder = dirname(crate.manifest_path);
+      const files = readdirSync(folder, { withFileTypes: true })
+        .filter(item => item.isFile() && /^(licen[cs]e|copying|notice)/i.test(item.name)).map(item => item.name).sort();
+      const texts = files.map(file => `--- ${file} ---\n${readFileSync(join(folder, file), "utf8").replace(/\r\n?/g, "\n").trimEnd()}\n`);
+      return `${rule}\n${where}\nLicense: ${crate.license}\nRepository: ${crate.repository ?? "(none given)"}\n\n`
+        + (texts.length ? texts.join("\n") : `No licence file in this crate: it is licensed under ${crate.license} (SPDX), `
+          + "whose standard text applies.\n");
+    });
+  return `Third-party licences of the Rust code linked into ${cpus.map(cpu => manifest.decky_reloaded.backend[cpu]).join(", ")}\n`
+    + `(${crates.size} crates from backend/Cargo.lock, then musl and the Rust standard library)\n\n`
+    + `${sections.join("\n")}\n${rule}\n${MUSL_AND_STD}`;
+}
+
 function main(args) {
   for (const arg of args) if (!ARGS.has(arg)) fail(`unknown argument: ${arg} (allowed: ${[...ARGS].join(" ")})`);
   const checkOnly = args.includes("--check");
@@ -339,6 +452,7 @@ function main(args) {
 
   const stale = staleBackend(repoRoot, manifest);
   if (stale) fail(stale);
+  const rustNotice = rustLicences(repoRoot, manifest);
 
   const contents = config.files.flatMap(entry => {
     if (typeof entry !== "string" || !entry || isAbsolute(entry) || entry.includes("\\") || entry.split("/").includes(".."))
@@ -358,7 +472,8 @@ function main(args) {
   if (strays.length) fail(`not in git (git add it, or remove it): ${strays.slice(0, 5).join(", ")}`);
   if (args.includes("--release")) {
     const inputs = [...new Set([...contents, "plugin.json", "package.json", "package-lock.json", "CHANGELOG.md", "src",
-      "scripts", "rollup.config.js", "tsconfig.json"])].filter(path => existsSync(join(repoRoot, path)));
+      "scripts", "rollup.config.js", "tsconfig.json", "backend"])].filter(path => existsSync(join(repoRoot, path)));
+    if (inputs.includes("backend")) inputs.push(":(exclude)backend/target");  // build output, in case git sees it
     const git = (...gitArgs) => execFileSync("git", gitArgs, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     let changed;
     try {
@@ -407,6 +522,11 @@ function main(args) {
       if (!licences.length) fail(`${dir.split("node_modules/").at(-1)} is in the bundle but ${dir} has no licence file to ship`);
       for (const file of licences) record(stageFrom(join(repoRoot, dir, file), join(top, "third_party", name, file)));
     }
+    if (rustNotice) {
+      const generated = join(stage, "THIRD-PARTY-LICENSES.txt");  // beside the plugin folder: never zipped itself
+      writeFileSync(generated, rustNotice);
+      record(stageFrom(generated, join(top, "third_party", "rust", "THIRD-PARTY-LICENSES.txt")));
+    }
     const payload = listTree(stage, folder);
     for (const path of payload)
       for (const rule of forbidden) if (rule.test(path.slice(folder.length + 1))) fail(`archive must not contain ${path}`);
@@ -423,7 +543,7 @@ function main(args) {
     }
     if (missing.size) fail(`archive is missing ${[...missing][0]}`);
     for (const required of [...contents.filter(e => lstatSync(join(repoRoot, e)).isFile()), "dist/index.js",
-      "third_party/decky-api/LICENSE"])
+      "third_party/decky-api/LICENSE", ...rustNotice ? ["third_party/rust/THIRD-PARTY-LICENSES.txt"] : []])
       if (!entries.some(e => e.name === `${folder}/${required}`)) fail(`archive is missing ${required}`);
 
     const sha256 = createHash("sha256").update(zip).digest("hex");

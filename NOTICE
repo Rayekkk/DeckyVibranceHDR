@@ -14,6 +14,10 @@ https://github.com/SteamDeckHomebrew/loader-api
 
 React and @decky/ui are supplied by the Decky host and are not bundled here.
 
+The backend programs (bin/backend-*) statically link Rust crates, the Rust
+standard library and musl. Their licences are in
+third_party/rust/THIRD-PARTY-LICENSES.txt.
+
 The plugin shells out to `xprop` (xorg-xprop) to read and write the gamescope
 atoms. It is already part of SteamOS and is not redistributed here.
 

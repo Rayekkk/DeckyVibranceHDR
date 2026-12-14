@@ -9,9 +9,11 @@
 //! - [`run`]: always a timeout (the child is killed, then `TimeoutExpired` with Python's text), stdin from
 //!   /dev/null unless input is given, never a shell (an argv list), `LC_ALL=C.UTF-8` by default, a non-zero exit
 //!   returned (or `CalledProcessError` with `check`), a missing program a `FileNotFoundError`.
-//! - Children start only from the thread of the plugin's event loop: drl-plugin runs everything on one thread that
-//!   lives as long as the process, so a parent-death signal (set per *thread* by `PR_SET_PDEATHSIG`) holds for
-//!   every child. Never call [`run`] from `spawn_blocking` or another thread of your own.
+//! - Children start only from the thread of the plugin's event loop (drl-plugin runs everything on one thread;
+//!   [`run`] feeds input with `spawn_local`). Never call [`run`] from `spawn_blocking` or another thread of your own.
+//! - A child lives no longer than its [`run`] call: on the timeout, or when the call's future is dropped (the plugin
+//!   stops), it is killed (`kill_on_drop`) and reaped. No parent-death signal is set, so a child of a backend that
+//!   is killed outright (SIGKILL) runs on until it ends by itself; the timeout bounds that.
 //!
 //! - Emulated backend (an x86-64 backend under FEX on an ARM handheld, e.g. Decky on an Odin 3): [`emulated`] tells,
 //!   and [`host_path`] turns a system program's path into the host's own native one (`/proc/self/root/...`), past the
