@@ -19,9 +19,18 @@
 //! - Requests carry a User-Agent (some CDNs refuse a missing one).
 //! - Errors say what went wrong without the URL; a failed certificate check is told apart by [`NetError::tls`].
 //!
-//! Deliberately not here yet (each comes with its first plugin): byte ranges, progress and spooling to a file
-//! (FSR4Injector), `download` to a path. Not at all: retries, proxies, cookies, HTTP auth.
+//! - One part of a file (`range`, FSR4Injector's slice of AMD's installer): exactly HTTP 206 whose Content-Range
+//!   names it and exactly that many bytes; a server that sends the whole file instead is refused.
+//! - [`spool`] hands the checked body over as an open anonymous file in a folder of the caller's choice (on the
+//!   destination's disk: SteamOS's /tmp is RAM), with its progress; nothing is left on disk after it is closed or after
+//!   a failure, and a full disk is a `NetError` without the path.
+//!
+//! Deliberately not here yet (each comes with its first plugin): `download` to a path. Not at all: retries, proxies,
+//! cookies, HTTP auth.
 
+use std::fs::File;
+use std::future::Future;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -448,6 +457,9 @@ pub struct Options<'a> {
     pub cancel: Option<Cancel>,
     /// The largest body accepted, at most [`MAX_BODY`].
     pub limit: usize,
+    /// Only this part of the file, `(first, last)` byte, at most `limit` bytes ([`get`], [`spool`]): exactly HTTP 206
+    /// whose Content-Range names it, with exactly that many bytes.
+    pub range: Option<(u64, u64)>,
 }
 
 impl Options<'_> {
@@ -460,6 +472,7 @@ impl Options<'_> {
             deadline: DEADLINE,
             cancel: None,
             limit: 1 << 20,
+            range: None,
         }
     }
 }
@@ -478,14 +491,19 @@ pub struct Response {
 impl Response {
     /// The first value of a header.
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        header(&self.headers, name)
     }
 }
 
-fn check_bounds(limit: usize, deadline: Duration) -> Result<(), NetError> {
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+fn check_bounds(options: &Options) -> Result<(), NetError> {
+    let (limit, deadline) = (options.limit, options.deadline);
     if !(1..=MAX_BODY).contains(&limit) {
         return Err(NetError::of(
             "ValueError",
@@ -499,20 +517,31 @@ fn check_bounds(limit: usize, deadline: Duration) -> Result<(), NetError> {
         );
         return Err(NetError::of("ValueError", message));
     }
+    if let Some((first, last)) = options.range
+        && (first > last || last - first >= limit as u64)
+    {
+        let message =
+            "byte_range must be (first, last) with 0 <= first <= last, at most limit bytes";
+        return Err(NetError::of("ValueError", message));
+    }
     Ok(())
 }
 
-/// `method url` with `body`; any status is an answer, a redirect is followed as `options` allow.
-pub async fn request(
-    method: &str,
+/// The status line and headers of an answer, its body still to be read.
+struct Head {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: hyper::body::Incoming,
+}
+
+/// Checks the request, then runs `work` within the deadline, stopped by a cancel.
+async fn guarded<T>(
     url: &str,
-    body: &[u8],
     options: &Options<'_>,
-) -> Result<Response, NetError> {
-    let mut url_now = check_url(url, options.hosts)?;
-    check_bounds(options.limit, options.deadline)?;
-    let method = hyper::Method::from_bytes(method.as_bytes())
-        .map_err(|_| NetError::of("ValueError", "not an HTTP method"))?;
+    work: impl Future<Output = Result<T, NetError>>,
+) -> Result<T, NetError> {
+    check_url(url, options.hosts)?;
+    check_bounds(options)?;
     if options.cancel.as_ref().is_some_and(Cancel::is_cancelled) {
         return Err(NetError::new("cancelled")); // never start a request nobody waits for
     }
@@ -521,43 +550,6 @@ pub async fn request(
             "could not connect (this processor lacks the instructions secure connections need)",
         ));
     }
-    let work = async {
-        let (mut method, mut body) = (method, Bytes::copy_from_slice(body));
-        for redirect in 0..=MAX_REDIRECTS {
-            let response = send_once(&method, &url_now, body.clone(), options).await?;
-            let status = response.status;
-            let location = response.header("location").map(str::to_owned);
-            let Some(location) = location.filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308))
-            else {
-                return Ok(response);
-            };
-            if redirect == MAX_REDIRECTS {
-                return Err(NetError {
-                    status: Some(status),
-                    ..NetError::new(format!("HTTP {status}"))
-                });
-            }
-            if options.redirects == Redirects::Never {
-                return Err(NetError::new(
-                    "the server redirected the request, which is not allowed here",
-                ));
-            }
-            let next = url_now.join(&location).unwrap_or(location);
-            let checked = check_url(&next, options.hosts)?;
-            if let Redirects::To(hosts) = &options.redirects {
-                let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
-                check_url(&next, Some(&hosts))?;
-            }
-            if (status == 303 && method != hyper::Method::HEAD)
-                || (matches!(status, 301 | 302) && method == hyper::Method::POST)
-            {
-                method = hyper::Method::GET;
-                body = Bytes::new();
-            }
-            url_now = checked;
-        }
-        unreachable!("the loop returns")
-    };
     let cancelled = async {
         match &options.cancel {
             Some(cancel) => cancel.cancelled().await,
@@ -570,6 +562,78 @@ pub async fn request(
         }
         () = cancelled => Err(NetError::new("cancelled")),
     }
+}
+
+/// `method url` up to the final answer's head: redirects followed as `options` allow.
+async fn open(
+    method: &str,
+    url: &str,
+    body: &[u8],
+    options: &Options<'_>,
+) -> Result<Head, NetError> {
+    let mut url_now = check_url(url, options.hosts)?;
+    let mut method = hyper::Method::from_bytes(method.as_bytes())
+        .map_err(|_| NetError::of("ValueError", "not an HTTP method"))?;
+    let mut body = Bytes::copy_from_slice(body);
+    for redirect in 0..=MAX_REDIRECTS {
+        let head = send_once(&method, &url_now, body.clone(), options).await?;
+        let status = head.status;
+        let location = header(&head.headers, "location").map(str::to_owned);
+        let Some(location) = location.filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308))
+        else {
+            return Ok(head);
+        };
+        if redirect == MAX_REDIRECTS {
+            return Err(NetError {
+                status: Some(status),
+                ..NetError::new(format!("HTTP {status}"))
+            });
+        }
+        if options.redirects == Redirects::Never {
+            return Err(NetError::new(
+                "the server redirected the request, which is not allowed here",
+            ));
+        }
+        let next = url_now.join(&location).unwrap_or(location);
+        let checked = check_url(&next, options.hosts)?;
+        if let Redirects::To(hosts) = &options.redirects {
+            let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
+            check_url(&next, Some(&hosts))?;
+        }
+        if (status == 303 && method != hyper::Method::HEAD)
+            || (matches!(status, 301 | 302) && method == hyper::Method::POST)
+        {
+            method = hyper::Method::GET;
+            body = Bytes::new();
+        }
+        url_now = checked;
+    }
+    unreachable!("the loop returns")
+}
+
+/// `method url` with `body`; any status is an answer, a redirect is followed as `options` allow.
+pub async fn request(
+    method: &str,
+    url: &str,
+    body: &[u8],
+    options: &Options<'_>,
+) -> Result<Response, NetError> {
+    guarded(url, options, async {
+        let head = open(method, url, body, options).await?;
+        let (status, headers) = (head.status, head.headers.clone());
+        let mut data = vec![];
+        read_body(head, options.limit, &mut |chunk| {
+            data.extend_from_slice(chunk);
+            Ok(())
+        })
+        .await?;
+        Ok(Response {
+            status,
+            headers,
+            body: data,
+        })
+    })
+    .await
 }
 
 fn network(e: &dyn std::fmt::Display) -> NetError {
@@ -643,7 +707,7 @@ async fn send_once(
     url: &Url,
     body: Bytes,
     options: &Options<'_>,
-) -> Result<Response, NetError> {
+) -> Result<Head, NetError> {
     let connecting = async {
         let tcp = connect(&url.host, url.port).await?;
         let _ = tcp.set_nodelay(true);
@@ -684,6 +748,11 @@ async fn send_once(
         HeaderValue::from_static("identity"),
     );
     headers.insert(hyper::header::CONNECTION, HeaderValue::from_static("close"));
+    if let Some((first, last)) = options.range {
+        let range = HeaderValue::from_str(&format!("bytes={first}-{last}"))
+            .map_err(|_| NetError::of("ValueError", "not a header value"))?;
+        headers.insert(hyper::header::RANGE, range);
+    }
     for (name, value) in &options.headers {
         let name = HeaderName::from_bytes(name.as_bytes())
             .map_err(|_| NetError::of("ValueError", "not a header name"))?;
@@ -707,19 +776,29 @@ async fn send_once(
             )
         })
         .collect();
-    let expected = reply
-        .headers()
-        .get(hyper::header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
+    Ok(Head {
+        status,
+        headers,
+        body: reply.into_body(),
+    })
+}
+
+/// Hands the body to `sink` chunk by chunk: at most `limit` bytes, all that Content-Length announced. Its size.
+async fn read_body(
+    head: Head,
+    limit: usize,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), NetError>,
+) -> Result<u64, NetError> {
+    let expected = header(&head.headers, "content-length")
         .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|v| v.parse::<u64>().ok());
     let too_large = || NetError::of("TooLarge", "larger than expected");
-    if expected.is_some_and(|n| n > options.limit as u64) {
+    if expected.is_some_and(|n| n > limit as u64) {
         return Err(too_large());
     }
     let short = || NetError::new("the connection dropped before the end");
-    let mut incoming = reply.into_body();
-    let mut data = vec![];
+    let mut incoming = head.body;
+    let mut size = 0u64;
     loop {
         let frame = match tokio::time::timeout(TIMEOUT, incoming.frame()).await {
             Err(_) => return Err(network(&"The read operation timed out")),
@@ -728,48 +807,162 @@ async fn send_once(
             Ok(Some(Ok(frame))) => frame,
         };
         if let Ok(chunk) = frame.into_data() {
-            data.extend_from_slice(&chunk);
-            if data.len() > options.limit {
+            size += chunk.len() as u64;
+            if size > limit as u64 {
                 return Err(too_large());
             }
+            sink(&chunk)?;
         }
     }
-    if expected.is_some_and(|n| n != data.len() as u64) {
+    if expected.is_some_and(|n| n != size) {
         return Err(short());
     }
-    Ok(Response {
-        status,
-        headers,
-        body: data,
-    })
+    Ok(size)
 }
 
-/// The body of `url` (at most `options.limit` bytes); only HTTP 200 is an answer. With `sha256`, other content is
-/// refused (`Mismatch`).
+/// GET `url` into `sink`: HTTP 200, or with `options.range` exactly that part.
+async fn fetch(
+    url: &str,
+    options: &Options<'_>,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), NetError>,
+) -> Result<(), NetError> {
+    guarded(url, options, async {
+        let head = open("GET", url, b"", options).await?;
+        if let Some((first, last)) = options.range {
+            let named = header(&head.headers, "content-range").unwrap_or("");
+            let named = named.split('/').next().unwrap_or("").trim();
+            if head.status == 200
+                || (head.status == 206 && named != format!("bytes {first}-{last}"))
+            {
+                return Err(NetError::new(
+                    "the server did not send the requested part of the file",
+                ));
+            }
+        }
+        let status = head.status;
+        if status != if options.range.is_some() { 206 } else { 200 } {
+            return Err(NetError {
+                status: Some(status),
+                ..NetError::new(format!("HTTP {status}"))
+            });
+        }
+        let size = read_body(head, options.limit, sink).await?;
+        if options
+            .range
+            .is_some_and(|(first, last)| size != last - first + 1)
+        {
+            return Err(NetError::new("the connection dropped before the end"));
+        }
+        Ok(())
+    })
+    .await
+}
+
+fn mismatch(sha256: Option<&str>, digest: &str) -> Result<(), NetError> {
+    match sha256 {
+        Some(expected) if !expected.is_empty() && digest != expected.to_ascii_lowercase() => Err(
+            NetError::of("Mismatch", "not the expected file (SHA-256 differs)"),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The body of `url` (at most `options.limit` bytes); only HTTP 200 is an answer (HTTP 206 of `options.range`).
+/// With `sha256`, other content is refused (`Mismatch`).
 pub async fn get(
     url: &str,
     sha256: Option<&str>,
     options: &Options<'_>,
 ) -> Result<Vec<u8>, NetError> {
-    let response = request("GET", url, b"", options).await?;
-    if response.status != 200 {
-        let status = response.status;
-        return Err(NetError {
-            status: Some(status),
-            ..NetError::new(format!("HTTP {status}"))
-        });
-    }
-    if let Some(expected) = sha256 {
-        use sha2::Digest;
-        let digest = crate::fs::hex(&sha2::Sha256::digest(&response.body));
-        if !expected.is_empty() && digest != expected.to_ascii_lowercase() {
-            return Err(NetError::of(
-                "Mismatch",
-                "not the expected file (SHA-256 differs)",
-            ));
+    use sha2::Digest;
+    let mut body = vec![];
+    fetch(url, options, &mut |chunk| {
+        body.extend_from_slice(chunk);
+        Ok(())
+    })
+    .await?;
+    mismatch(sha256, &crate::fs::hex(&sha2::Sha256::digest(&body)))?;
+    Ok(body)
+}
+
+/// A local file error as a `NetError`, without its path (`dk_net._disk`).
+fn disk(e: std::io::Error) -> NetError {
+    NetError::new(format!(
+        "the file could not be saved ({})",
+        Error::from(e).shown()
+    ))
+}
+
+/// The checked body of `url` ([`get`]'s rules) in an anonymous file in `folder` (the system's temp folder when it is
+/// not one), read from its start (`dk_net.spool`): content to decode or unpack, never kept as it is. Nothing is left
+/// on disk once it is closed or after a failure; a full disk is a `NetError`. `progress` hears the bytes so far.
+pub async fn spool(
+    url: &str,
+    folder: &Path,
+    sha256: Option<&str>,
+    options: &Options<'_>,
+    progress: Option<&dyn Fn(u64)>,
+) -> Result<File, NetError> {
+    use sha2::Digest;
+    use std::io::{Seek, Write};
+    let mut file = anonymous(folder).map_err(disk)?;
+    let mut digest = sha2::Sha256::new();
+    let mut done = 0u64;
+    fetch(url, options, &mut |chunk| {
+        file.write_all(chunk).map_err(disk)?;
+        digest.update(chunk);
+        done += chunk.len() as u64;
+        if let Some(progress) = progress {
+            progress(done);
+        }
+        Ok(())
+    })
+    .await?;
+    mismatch(sha256, &crate::fs::hex(&digest.finalize()))?;
+    file.flush().map_err(disk)?;
+    file.rewind().map_err(disk)?;
+    Ok(file)
+}
+
+/// A file with no name in `folder` (else the temp folder): `O_TMPFILE`, or a fresh name removed at once.
+fn anonymous(folder: &Path) -> std::io::Result<File> {
+    let folder = match folder.is_dir() {
+        true => folder.to_owned(),
+        false => std::env::temp_dir(),
+    };
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true).write(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut unnamed = open.clone();
+        unnamed.mode(0o600).custom_flags(nix::libc::O_TMPFILE);
+        match unnamed.open(&folder) {
+            Ok(file) => return Ok(file),
+            // a file system without O_TMPFILE
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(nix::libc::EOPNOTSUPP | nix::libc::EISDIR | nix::libc::EINVAL)
+                ) => {}
+            Err(e) => return Err(e),
         }
     }
-    Ok(response.body)
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // GENERIC_READ | GENERIC_WRITE | DELETE, FILE_FLAG_DELETE_ON_CLOSE: gone when closed
+        open.access_mode(0xC001_0000)
+            .share_mode(7)
+            .custom_flags(0x0400_0000);
+    }
+    let path = folder.join(format!(".dk-spool-{}.tmp", crate::fs::token(6)));
+    let file = open.create_new(true).open(&path)?;
+    #[cfg(unix)]
+    std::fs::remove_file(&path)?;
+    Ok(file)
 }
 
 #[cfg(test)]

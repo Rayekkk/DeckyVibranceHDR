@@ -34,5 +34,10 @@ nix = { version = "0.30", default-features = false, features = ["dir", "fs", "us
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 sha2 = { version = "0.11", default-features = false }
 
-[lints]
-workspace = true
+# The workspace forbids unsafe; dk allows it in src/sys.rs only, one reviewed block per system call (2f design,
+# question 6). The plugin itself keeps the workspace's forbid.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

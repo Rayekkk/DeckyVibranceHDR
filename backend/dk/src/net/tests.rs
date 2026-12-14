@@ -70,6 +70,26 @@ fn answer(path: &str) -> (String, Vec<u8>, Option<usize>, u64) {
             None,
             3000,
         ),
+        "/range" => (
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-3/5\r\nContent-Length: 3\r\n"
+                .into(),
+            b"ell".to_vec(),
+            None,
+            0,
+        ),
+        "/range-other" => (
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-2/5\r\nContent-Length: 3\r\n"
+                .into(),
+            b"hel".to_vec(),
+            None,
+            0,
+        ),
+        "/range-short" => (
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-3/5\r\n".into(),
+            b"el".to_vec(),
+            None,
+            0,
+        ),
         "/to-file" => (
             "HTTP/1.1 302 Found\r\nLocation: /file\r\nContent-Length: 0\r\n".into(),
             vec![],
@@ -510,5 +530,94 @@ fn an_unknown_host_reads_as_pythons_gaierror() {
             "{}",
             e.message
         );
+    });
+}
+
+#[test]
+fn a_part_of_a_file_and_a_spooled_body() {
+    if !cpu_supported() {
+        return;
+    }
+    block_on(async {
+        let (port, _) = server().await;
+        local(port, CA);
+        let url = |path: &str| format!("https://127.0.0.1:{port}{path}");
+        let part = Options {
+            range: Some((1, 3)),
+            limit: 3,
+            ..options()
+        };
+        assert_eq!(get(&url("/range"), None, &part).await.unwrap(), b"ell");
+        let wrong = "the server did not send the requested part of the file";
+        for (path, why) in [
+            ("/file", wrong),
+            ("/range-other", wrong),
+            ("/range-short", "the connection dropped before the end"),
+        ] {
+            let e = get(&url(path), None, &part).await.unwrap_err();
+            assert_eq!((e.kind, e.message.as_str()), ("NetError", why), "{path}");
+        }
+        let e = get(&url("/missing"), None, &part).await.unwrap_err();
+        assert_eq!(e.status, Some(404));
+        for range in [(3, 1), (0, 3)] {
+            let bad = Options {
+                range: Some(range),
+                ..part.clone()
+            };
+            let e = get(&url("/range"), None, &bad).await.unwrap_err();
+            assert_eq!(e.kind, "ValueError", "{range:?}");
+        }
+
+        // spooled: read from its start, no file left in its folder, progress heard
+        let dir = crate::TempDir::new();
+        let heard = std::cell::RefCell::new(vec![]);
+        let progress = |n| heard.borrow_mut().push(n);
+        let hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let mut first = spool(
+            &url("/file"),
+            &dir.0,
+            Some(hello),
+            &options(),
+            Some(&progress),
+        )
+        .await
+        .unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut first, &mut text).unwrap();
+        assert_eq!(text, "hello");
+        assert_eq!(heard.borrow().last(), Some(&5));
+        let mut file = spool(&url("/range"), &dir.0, None, &part, None)
+            .await
+            .unwrap();
+        text.clear();
+        std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+        assert_eq!(text, "ell");
+        #[cfg(unix)]
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+        let e = spool(
+            &url("/file"),
+            &dir.0,
+            Some(&"0".repeat(64)),
+            &options(),
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(e.kind, "Mismatch");
+        drop((first, file, e));
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+        // no such folder: the system's temp folder
+        let file = spool(&url("/file"), &dir.join("gone"), None, &options(), None).await;
+        assert!(file.is_ok());
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let stopped = Options {
+            cancel: Some(cancel),
+            ..options()
+        };
+        let e = spool(&url("/file"), &dir.0, None, &stopped, None)
+            .await
+            .unwrap_err();
+        assert_eq!(e.message, "cancelled");
     });
 }

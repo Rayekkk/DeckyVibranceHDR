@@ -12,6 +12,7 @@
 //! - [`process`]: other programs with the system's libraries and a timeout (`dk_process`).
 //! - [`net`]: HTTPS with verified TLS, bounded in size and time (`dk_net`), and plain requests.
 //! - [`update`]: the plugin's own update from GitHub to the user's Downloads (`dk_update`).
+//! - [`sys`]: system calls without a safe interface (an amdgpu query), the only `unsafe` code here.
 //!
 //! Every error is an [`Error`] named like the exception Python raises in the same place, so a refusal and an
 //! unexpected error read the same in the panel and in the log.
@@ -23,6 +24,7 @@ pub mod json;
 pub mod net;
 pub mod process;
 pub mod rpc;
+pub mod sys;
 pub mod update;
 
 use std::borrow::Cow;

@@ -136,7 +136,7 @@ const MAX_LINKS: usize = 40;
 
 /// `os.path.realpath(path)` (not strict) of an absolute path: every link followed, relative to its folder, also to a
 /// file or folder that does not exist yet (that part is kept as named); a loop stops after [`MAX_LINKS`] links.
-fn realpath(path: &Path) -> PathBuf {
+pub fn realpath(path: &Path) -> PathBuf {
     let parts = |p: &Path| -> Vec<std::ffi::OsString> {
         p.components()
             .filter_map(|c| match c {
@@ -244,7 +244,8 @@ fn copy_into(data: Content, file: &mut File) -> Result<(), Error> {
 }
 
 /// Twelve hex digits nobody guesses (`secrets.token_hex(6)`).
-fn token(bytes: usize) -> String {
+/// `secrets.token_hex(bytes)`: random hex digits for a temp name.
+pub fn token(bytes: usize) -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut out = String::new();
     while out.len() < bytes * 2 {
