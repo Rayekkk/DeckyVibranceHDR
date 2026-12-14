@@ -199,11 +199,15 @@ fn plugin(updates: Rc<Updates>, version: String, home: String, ready: Ready) -> 
 }
 
 fn main() {
-    let home = drl_plugin::user_home();
-    let plugin_dir = drl_plugin::plugin_dir();
+    let home = drl_plugin::user_home().unwrap_or_default();
+    let plugin_dir = drl_plugin::plugin_dir().unwrap_or_default();
     let version = plugin_version(&plugin_dir);
-    effects::set_settings_dir(drl_plugin::settings_dir());
-    control::set_settings_path(drl_plugin::settings_dir().join("settings.json"));
+    effects::set_settings_dir(drl_plugin::settings_dir().unwrap_or_default());
+    control::set_settings_path(
+        drl_plugin::settings_dir()
+            .unwrap_or_default()
+            .join("settings.json"),
+    );
     let mut config = Config::new(
         REPOSITORY,
         "DeckyVibranceHDR",
