@@ -5,7 +5,7 @@
   "api_version": 1,
   "main": "main.py",
   "bin": "dist/index.js",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "publish": {
     "tags": [
       "display",
@@ -16,5 +16,12 @@
     ],
     "description": "Saturation control under gamescope for SDR and HDR, calibrated from the built-in panel's EDID.",
     "image": "https://raw.githubusercontent.com/Rayekkk/DeckyVibranceHDR/main/docs/store.jpg"
+  },
+  "decky_reloaded": {
+    "backend": {
+      "x86_64": "bin/backend-x86_64",
+      "aarch64": "bin/backend-aarch64"
+    },
+    "protocol": 1
   }
 }

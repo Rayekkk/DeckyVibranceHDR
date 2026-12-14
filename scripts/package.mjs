@@ -49,6 +49,9 @@
  *   not only a release (DeckyEQ scripts/package.py). Untracked folders (dist/) and listed single files (a built
  *   binary) are the plugin's to vouch for.
  * - check-build.mjs gets two minutes at most; a bundle that never lets it end fails instead of hanging.
+ * - A backend in Rust (plugin.json "decky_reloaded.backend"): every listed program must exist and be newer than every
+ *   file of backend/ (its src, dk, drl-plugin, Cargo.toml and Cargo.lock; target/ aside), so a ZIP never ships a
+ *   binary built from older code: bin/ is ignored by git, which cannot tell.
  * - With --release: `git status` must show no change (nor untracked file) in decky.files, plugin.json,
  *   package(-lock).json, CHANGELOG.md, src/, scripts/, rollup.config.js and tsconfig.json; no git = refused
  *   (DeckyVibranceHDR verify_package.py).
@@ -268,6 +271,32 @@ export function readZip(zip) {
   return entries;
 }
 
+/** Why the Rust backend's programs cannot be packaged (missing or older than backend/), or "" when they can. */
+export function staleBackend(repoRoot, manifest) {
+  const programs = Object.values(manifest.decky_reloaded?.backend ?? {});
+  if (!programs.length) return "";
+  let newest = null;
+  const walk = folder => {
+    for (const item of readdirSync(join(repoRoot, folder), { withFileTypes: true })) {
+      const path = `${folder}/${item.name}`;
+      if (path === "backend/target") continue;
+      if (item.isDirectory()) walk(path);
+      else {
+        const when = lstatSync(join(repoRoot, path)).mtimeMs;
+        if (!newest || when > newest.when) newest = { path, when };
+      }
+    }
+  };
+  if (existsSync(join(repoRoot, "backend"))) walk("backend");
+  for (const program of programs) {
+    if (typeof program !== "string" || !existsSync(join(repoRoot, program)))
+      return `${program} is missing - run \`npm run build\``;
+    if (newest && lstatSync(join(repoRoot, program)).mtimeMs < newest.when)
+      return `${program} is older than ${newest.path} - run \`npm run build\``;
+  }
+  return "";
+}
+
 function main(args) {
   for (const arg of args) if (!ARGS.has(arg)) fail(`unknown argument: ${arg} (allowed: ${[...ARGS].join(" ")})`);
   const checkOnly = args.includes("--check");
@@ -307,6 +336,9 @@ function main(args) {
     const why = String(e.stderr ?? "").split("\n").find(line => /Error/.test(line)) ?? e.message;
     fail(`dist/ fails scripts/check-build.mjs (run \`npm run build\`): ${why.trim()}`);
   }
+
+  const stale = staleBackend(repoRoot, manifest);
+  if (stale) fail(stale);
 
   const contents = config.files.flatMap(entry => {
     if (typeof entry !== "string" || !entry || isAbsolute(entry) || entry.includes("\\") || entry.split("/").includes(".."))

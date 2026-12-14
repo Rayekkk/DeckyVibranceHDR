@@ -1,0 +1,50 @@
+{
+ ":0": {
+  "GAMESCOPE_FOCUSED_APP": [
+   "CARDINAL",
+   "769"
+  ],
+  "GAMESCOPE_FOCUSABLE_APPS": [
+   "CARDINAL",
+   "769"
+  ],
+  "GAMESCOPE_CURSOR_VISIBLE_FEEDBACK": [
+   "CARDINAL",
+   "0"
+  ],
+  "_NET_SUPPORTED": [
+   "ATOM",
+   "_NET_WM_STATE"
+  ],
+  "GAMESCOPE_DISPLAY_IS_EXTERNAL": [
+   "CARDINAL",
+   "1"
+  ],
+  "GAMESCOPE_HDR_OUTPUT_FEEDBACK": [
+   "CARDINAL",
+   "1"
+  ],
+  "GAMESCOPE_DISPLAY_SUPPORTS_HDR": [
+   "CARDINAL",
+   "1"
+  ]
+ },
+ ":1": {
+  "GAMESCOPE_FOCUSED_APP": [
+   "CARDINAL",
+   "769"
+  ],
+  "GAMESCOPE_FOCUSABLE_APPS": [
+   "CARDINAL",
+   "769"
+  ],
+  "GAMESCOPE_CURSOR_VISIBLE_FEEDBACK": [
+   "CARDINAL",
+   "0"
+  ],
+  "_NET_SUPPORTED": [
+   "ATOM",
+   "_NET_WM_STATE"
+  ]
+ }
+}

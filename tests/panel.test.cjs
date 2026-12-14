@@ -47,10 +47,10 @@ const aboutSections = tree => all(tree).filter(n => n.type === 'PanelSection' &&
 const reads = h => h.calls.filter(c => c.name === 'get_state').length;
 
 test('baseState has exactly the keys of the backend public state', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'vibrance_state.py'), 'utf8');
-  const block = source.split('self.public = {\n')[1].split(/^ {8}\}/m)[0];
-  const keys = [...block.matchAll(/^ {12}"(\w+)":/gm)].map(m => m[1]);
-  assert.ok(keys.length > 0, 'no keys found in PluginState.reset');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'backend', 'src', 'state.rs'), 'utf8');
+  const block = source.split('public: match json!({\n')[1].split(/^\s*\}\)/m)[0];
+  const keys = [...block.matchAll(/^\s+"(\w+)":/gm)].map(m => m[1]);
+  assert.ok(keys.length > 0, 'no keys found in PluginState::new');
   assert.deepEqual(Object.keys(baseState).sort(), keys.sort());
 });
 

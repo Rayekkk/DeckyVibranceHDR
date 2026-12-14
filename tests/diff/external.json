@@ -1,0 +1,80 @@
+{
+ "name": "DeckyVibranceHDR",
+ "home": "external/home",
+ "mounts": {
+  "/usr/local/bin": "x11",
+  "/tmp/.X11-unix": "sockets",
+  "/sys/class/drm": "drm-oled"
+ },
+ "env": {
+  "PATH": "/usr/local/bin:/usr/bin:/bin"
+ },
+ "steps": [
+  {
+   "sleep": 21
+  },
+  {
+   "parallel": [
+    {
+     "call": "get_state"
+    },
+    {
+     "call": "get_version"
+    }
+   ]
+  },
+  {
+   "call": "set_sdr_enabled",
+   "args": [
+    true,
+    2
+   ]
+  },
+  {
+   "sleep": 0.6
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_hdr_enabled",
+   "args": [
+    true,
+    1.3
+   ]
+  },
+  {
+   "sleep": 2
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_sdr_saturation",
+   "args": [
+    2.5
+   ]
+  },
+  {
+   "sleep": 1
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "reset"
+  },
+  {
+   "sleep": 1
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "lifecycle": "unload"
+  },
+  {
+   "lifecycle": "uninstall"
+  }
+ ]
+}

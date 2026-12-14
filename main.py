@@ -1,138 +1,150 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayek
-# https://github.com/Rayekkk/DeckyVibranceHDR
-
-"""DeckyVibranceHDR - saturation control for both SDR and HDR content.
-
-Decky's entry point. Every RPC answers {ok, error?, state?} (DeckyKit D2,
-dk_rpc) and hands the work to vibrance_control, which holds the plugin's
-logic and never imports `decky`; this file gives it Decky's logger and folders.
-"""
-
+# The main.py of a plugin whose backend is in Rust (drl-plugin). Copy it unchanged next to plugin.json.
+#
+# DeckyReloaded never runs this file: it runs the program named in plugin.json ("decky_reloaded": {"backend": {...}})
+# itself. Decky Loader imports it, and it runs that program for this device's processor, passes the panel's calls and
+# the program's events between them, and tells it when the plugin stops or is uninstalled.
 import asyncio
+import itertools
 import json
 import os
+import platform
 import sys
+import tempfile
 
 import decky
 
-PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
-if PLUGIN_DIR not in sys.path:
-    sys.path.insert(0, PLUGIN_DIR)
-
-import dk_rpc  # noqa: E402
-import dk_update  # noqa: E402
-import vibrance_control  # noqa: E402
-import vibrance_effects  # noqa: E402
-import vibrance_state  # noqa: E402
-from vibrance_state import LOG, state  # noqa: E402
-
-REPOSITORY = "Rayekkk/DeckyVibranceHDR"
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESTART_CODE = 75  # the program asks to be started again
 
 
-def plugin_version() -> str:
-    """The installed version as the loader understands it.
+def _park_at_socket_eof():
+    # Decky's plugin socket spins at EOF, so _unload and _uninstall do not run before its SIGKILL
+    # (SteamDeckHomebrew/decky-loader#975): wait there instead. Does nothing when Decky renames the reader.
+    module = sys.modules.get("decky_loader.localplatform.localsocket")
+    read = getattr(getattr(module, "UnixSocket", None), "_read_single_line", None)
+    if read is None:
+        return
 
-    DECKY_PLUGIN_VERSION is authoritative: Decky takes it from package.json,
-    so the panel and Decky's own plugin list can never disagree. plugin.json
-    is the fallback outside the loader.
-    """
-    version = os.environ.get("DECKY_PLUGIN_VERSION", "")
-    if version:
-        return version
-    try:
-        with open(os.path.join(PLUGIN_DIR, "plugin.json"), encoding="utf-8") as f:
-            manifest = json.load(f)
-        version = manifest.get("version") if isinstance(manifest, dict) else None
-        return version if isinstance(version, str) and version else "0.0.0"
-    except (OSError, ValueError):
-        return "0.0.0"
+    async def read_or_park(self, reader):
+        line = await read(self, reader)
+        if not line and reader.at_eof():
+            await asyncio.get_running_loop().create_future()
+        return line
+
+    module.UnixSocket._read_single_line = read_or_park
 
 
-# The state the RPCs read exists from import; _main only has to hand over
-# Decky's logger and folders before the first call is answered.
-dk_rpc.end_listener_at_eof(decky)  # else Decky 3.3.1 may SIGKILL a stop (DeckyKit DECKY-PITFALLS §1)
-_ready = asyncio.Event()
-# A refusal (bad input, or settings not loaded yet) answers with the state as it is; any other error is a bug.
-rpc = dk_rpc.boundary(decky.logger, _ready, shown=(vibrance_state.Refused,), state=lambda _: dict(state.public))
-controller = vibrance_control.Controller()
+_park_at_socket_eof()
+
+
+def _program():
+    with open(os.path.join(HERE, "plugin.json"), encoding="utf-8") as f:
+        backends = json.load(f)["decky_reloaded"]["backend"]
+    path = backends.get(platform.machine())
+    if path is None:
+        raise RuntimeError(f"this plugin has no backend for {platform.machine()}")
+    path = os.path.join(HERE, path)
+    if not os.access(path, os.X_OK):  # a loader that did not set the plugin's modes
+        os.chmod(path, os.stat(path).st_mode | 0o100)
+    return path
+
+
+def _decky_plugin():
+    # Decky's SandboxedPlugin, which decky.emit closes over: it knows whether the stop is an uninstall
+    for cell in getattr(getattr(decky, "emit", None), "__closure__", None) or ():
+        try:
+            if hasattr(cell.cell_contents, "uninstalling"):
+                return cell.cell_contents
+        except ValueError:  # an empty cell
+            continue
+    return None
 
 
 class Plugin:
-    @rpc
-    async def get_state(self) -> dict:
-        return dk_rpc.ok(await controller.get_state())
+    def __init__(self):
+        self._writer = None
+        self._ready = asyncio.Event()
+        self._pending = {}
+        self._ids = itertools.count()
+        self._socket = os.path.join(tempfile.mkdtemp(prefix="drl-plugin-"), "backend.sock")
 
-    @rpc
-    async def get_version(self) -> dict:
-        # home: the About page shows a saved update under it as ~/…
-        return dk_rpc.ok(version=plugin_version(), home=decky.DECKY_USER_HOME)
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
 
-    @rpc
-    async def check_for_updates(self) -> dict:
-        return await asyncio.to_thread(self.updates.check, True)
+        async def call(*args):
+            return await self._send({"method": name, "args": list(args)})
 
-    @rpc
-    async def perform_update(self, expected_version: str) -> dict:
-        return await asyncio.to_thread(self.updates.download, expected_version)
+        return call
 
-    @rpc
-    async def set_sdr_enabled(self, enabled: bool, saturation=None) -> dict:
-        return dk_rpc.ok(await controller.set_sdr_enabled(enabled, saturation))
-
-    @rpc
-    async def set_hdr_enabled(self, enabled: bool, saturation=None) -> dict:
-        return dk_rpc.ok(await controller.set_hdr_enabled(enabled, saturation))
-
-    @rpc
-    async def set_sdr_saturation(self, value: float) -> dict:
-        return dk_rpc.ok(await controller.set_sdr_saturation(value))
-
-    @rpc
-    async def set_hdr_saturation(self, value: float) -> dict:
-        return dk_rpc.ok(await controller.set_hdr_saturation(value))
-
-    @rpc
-    async def reset(self) -> dict:
-        return dk_rpc.ok(await controller.reset())
-
-    @rpc
-    async def set_game(self, appid: str, name: str = "") -> dict:
-        return dk_rpc.ok(await controller.set_game(appid, name))
-
-    @rpc
-    async def set_own_settings(self, enabled: bool, appid: str) -> dict:
-        return dk_rpc.ok(await controller.set_own_settings(enabled, appid))
-
-    @rpc
-    async def forget_game(self, appid: str) -> dict:
-        return dk_rpc.ok(await controller.forget_game(appid))
+    async def _send(self, message):
+        await asyncio.wait_for(self._ready.wait(), 10)
+        key = str(next(self._ids))
+        reply = asyncio.get_running_loop().create_future()
+        self._pending[key] = reply
+        self._writer.write(json.dumps({**message, "id": key}).encode() + b"\n")
+        await self._writer.drain()
+        return await reply
 
     async def _main(self):
-        try:
-            vibrance_state.logger = decky.logger
-            vibrance_effects.settings_dir = decky.DECKY_PLUGIN_SETTINGS_DIR
-            vibrance_control.settings_path = os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
-            self.updates = dk_update.Updates(
-                repo=REPOSITORY, folder="DeckyVibranceHDR", plugin_name="Decky Vibrance HDR",
-                package_name="deckyvibrancehdr", current=plugin_version(), home=decky.DECKY_USER_HOME,
-                required=(*dk_update.REQUIRED, "vibrance_lut.py"), logger=decky.logger)
-            decky.logger.info(f"{LOG} startup v{plugin_version()}")
-        finally:
-            _ready.set()  # the controller answers from here on, "starting up" until it is
-        await controller._main()
+        program = _program()
+        while True:
+            env = {**os.environ, "DRL_PLUGIN_SOCKET": self._socket}
+            if getattr(decky, "DECKY_PLUGIN_LOG", None):
+                env["DRL_PLUGIN_LOG"] = decky.DECKY_PLUGIN_LOG  # one log for both
+            process = await asyncio.create_subprocess_exec(program, env=env)
+            reader = await self._connect(process)
+            if reader is not None:
+                await self._relay(reader)
+            code = await process.wait()
+            self._ready.clear()
+            for reply in self._pending.values():
+                reply.set_exception(RuntimeError("the plugin's backend stopped"))
+            self._pending.clear()
+            if code != RESTART_CODE:
+                decky.logger.error(f"the backend ended with {code}")
+                return
+
+    async def _connect(self, process):
+        for _ in range(200):
+            if process.returncode is not None:
+                return None
+            try:
+                reader, self._writer = await asyncio.open_unix_connection(self._socket)
+                self._ready.set()
+                return reader
+            except (FileNotFoundError, ConnectionRefusedError):
+                await asyncio.sleep(0.05)
+        return None
+
+    async def _relay(self, reader):
+        while line := await reader.readline():
+            message = json.loads(line)
+            if message.get("type") == 1:
+                reply = self._pending.pop(message["id"], None)
+                if reply is None:
+                    continue
+                if message["success"]:
+                    reply.set_result(message["res"])
+                else:
+                    reply.set_exception(RuntimeError(message["res"]))
+            elif message.get("type") == 2:
+                await decky.emit(message["event"], *message["args"])
+
+    async def _lifecycle(self, step):
+        if self._ready.is_set():
+            try:
+                await asyncio.wait_for(self._send({"lifecycle": step}), 4)  # Decky kills the plugin after 5 s
+            except Exception as e:
+                decky.logger.error(f"the backend's {step} step: {e}")
 
     async def _unload(self):
-        # Nothing here may yield (vibrance_control.Controller._unload says why): the controller's _unload awaits
-        # nothing and saves and restores first; close() never waits for the network.
-        await controller._unload()
-        updates = getattr(self, "updates", None)
-        if updates is not None:
-            updates.close()
+        # the program ends when this process does and the connection closes, after _uninstall if that comes. It
+        # learns of an uninstall first, so it still runs that step if Decky kills this process during the unload step.
+        plugin = _decky_plugin()
+        if self._ready.is_set() and plugin is not None and plugin.uninstalling:
+            self._writer.write(b'{"uninstall": true}\n')
+        await self._lifecycle("unload")
 
     async def _uninstall(self):
-        # Decky's shutdown has just run _unload; repeating it would spend the
-        # five-second stop budget restoring and saving a second time.
-        if not state.unloading:
-            await self._unload()
-        await controller._uninstall()
+        await self._lifecycle("uninstall")

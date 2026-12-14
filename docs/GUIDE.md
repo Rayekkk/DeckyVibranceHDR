@@ -187,8 +187,10 @@ Desktop Mode and back. A user [reported](https://github.com/Rayekkk/DeckyVibranc
 that SDR and HDR work on the Ally X20 too. Other devices have not been tested, and the colours were not measured with a
 colorimeter.
 
-About 590 automated tests run on Linux and Windows for every change. They simulate gamescope, the filesystem and the
-network, so they do not replace a check on a real console.
+The backend's automated tests run on Linux and Windows for every change, and the panel has its own tests. They
+simulate gamescope and the filesystem, so they do not replace a check on a real console. Since 2.0.0 the backend is a
+native program; its answers, the gamescope properties it sets and the files it writes (every colour table byte for
+byte) were compared with those of 1.4.0, the last version in Python, on the same inputs.
 
 The plugin changes how gamescope draws colours on your screen. It is calibrated only from the built-in panel's own
 data, and nothing is applied to an external display. It is provided as is, without warranty (see
@@ -211,7 +213,7 @@ for gamescope.
 Both colour tables keep a **33³ grid**. HDR calculations use PQ-encoded BT.2020
 and ICtCp to adjust chroma while preserving intensity and chroma direction before
 clipping. SDR uses the corresponding gamma-2.2 path, source-gamut conversion and
-panel white-point adaptation. See [vibrance_lut.py](../vibrance_lut.py) for the maths.
+panel white-point adaptation. See [lut.rs](../backend/src/lut.rs) for the maths.
 
 Recent completed tables and invariant conversion work are cached. Generation runs
 outside the control lock; obsolete jobs are cancelled, and files are published
@@ -219,9 +221,12 @@ atomically. Panel information is cached and refreshed when its identity changes.
 Background monitoring detects session/display recovery and retries failed applies
 or restorations while retaining ownership information.
 
-On Armada systems with x86-64 Decky under FEX, executable architecture checks select
-native system Python and `xprop` where supported. Ordinary x86-64 SteamOS keeps its
-existing path. This changes execution overhead, not LUT resolution or colour maths.
+The backend is a native program written in Rust (`bin/backend-x86_64` and
+`bin/backend-aarch64`). Under Decky Loader, `main.py` only starts the one for the
+device; `vibrance_lut.py` and `lego_updater.py` are only placeholders for the updater
+of versions 1.x, which requires them. On Armada systems with x86-64 Decky under FEX,
+the backend runs the system's native `xprop`. Ordinary x86-64 SteamOS keeps its
+existing path.
 
 Settings live in Decky's settings directory, outside the installed plugin folder.
 Startup validates them before accepting edits; a failed read keeps the file intact.
@@ -234,54 +239,59 @@ replaces the unsent slider changes it makes pointless.
 
 ## Development
 
-Use Node.js **24** (the CI version; 22 or newer works) and Python **3.14** (what Decky 3.3.1+ and SteamOS run). The npm scripts call
-`python`; where only `python3` exists, install the `python-is-python3` package
-(a shell alias is not enough for npm scripts).
+Requires Node.js **24** (the CI version; 22 or newer works), Rust through rustup (the
+toolchain and both musl targets are pinned in `backend/rust-toolchain.toml`) and
+Python **3.14**. The npm scripts call `python`; where only `python3` exists, install
+the `python-is-python3` package (a shell alias is not enough for npm scripts).
 
 ```bash
 git clone https://github.com/Rayekkk/DeckyVibranceHDR
 cd DeckyVibranceHDR
 npm ci
-npm run check
+npm run typecheck      # frontend types
+npm run test:frontend  # panel regression tests
+npm run test:backend   # the panel calls only methods the backend has
+npm run test:rust      # backend: format, clippy, tests (Windows and WSL), cargo deny
+npm run build          # the frontend and the backend (bin/backend-x86_64, bin/backend-aarch64)
+npm run package        # artifacts/DeckyVibranceHDR-<version>.zip and its .sha256
+npm run check          # all of the above
 npm audit --audit-level=moderate
 ```
 
-`npm run check` runs the type check, the backend tests (`python -W error`), the
-panel tests (`node --test "tests/*.test.cjs"`), the build with its bundle check and
-the package. **The package** is `artifacts/DeckyVibranceHDR-<version>.zip` with its
-`.sha256`: the same files always give the same ZIP, and it is read back the way an
-updater reads it and compared byte for byte with the sources before it is kept.
-Install that ZIP through Decky. It includes the bundled `@decky/api` source, licence
-and source map; React and `@decky/ui` come from the Decky host. See [NOTICE](../NOTICE)
-for component provenance. POSIX-specific tests skip on Windows; run the backend tests
-on Linux (or WSL) too.
+**The package** is `artifacts/DeckyVibranceHDR-<version>.zip` with its `.sha256`:
+the same files always give the same ZIP, and it is read back the way an updater
+reads it and compared byte for byte with the sources before it is kept. Install that
+ZIP through Decky. It includes the bundled `@decky/api` source, licence and source
+map; React and `@decky/ui` come from the Decky host. See [NOTICE](../NOTICE) for
+component provenance. Tests that need Linux run in WSL on Windows.
 
-**Code layout.** Only `main.py` imports Decky's modules; the rest can be tested
-without the loader. Files named `dk_*`, `src/result.ts`, `src/writeQueue.ts`,
-`scripts/package.mjs`, `scripts/check-build.mjs`, `rollup.config.js`,
-`.github/workflows/checks.yml` and the matching files in `tests/` are shared with
-the author's other Decky plugins and kept identical across them.
+`tests/golden.py` writes the SHA-256 of 1.4.0's colour tables into
+`backend/src/golden.rs`, and `tests/diff/` compares the whole backend with 1.4.0
+(see its README).
+
+**Code layout.** `backend/dk` and `backend/drl-plugin` (the program's start and its
+calls from Decky or DeckyReloaded), `main.py`, `src/result.ts`, `src/writeQueue.ts`,
+`scripts/package.mjs`, `scripts/check-build.mjs`, `scripts/build-backend.sh`,
+`scripts/check-rust.sh`, `rollup.config.js`, the workflows in `.github/workflows/`
+and the matching files in `tests/` are shared with the author's other Decky plugins
+and kept identical across them.
 
 | File | Role |
 |---|---|
-| `main.py` | Decky entry point: answers the panel's calls and hands the work on |
-| `vibrance_control.py` | Controls, scheduling, startup, monitoring and recovery |
-| `vibrance_state.py` | What the plugin remembers while it runs, and the slider ranges |
-| `vibrance_effects.py` | The SDR atom and the looks: applying them and restoring what was there |
-| `vibrance_panel.py` | Which panel is driven: gamut, HDR support, the SDR mapping, docking |
-| `vibrance_x11.py` | gamescope's X servers and atoms, through `xprop` |
-| `vibrance_edid.py` | EDID parsing: red and white points, HDR/PQ support |
-| `vibrance_lut.py` | The colour maths and `.cube` text |
-| `vibrance_lutfile.py` | Building LUTs (natively under FEX) and writing them atomically |
-| `vibrance_settings.py` | `settings.json`: keys the plugin does not know survive a save |
-| `vibrance_host.py` | File identity, the kernel's panel EDID |
-| `dk_update.py` | Release checks and downloads (`lego_updater.py` is only kept for older versions' updaters) |
-| `dk_fs.py`, `dk_process.py`, `dk_net.py`, `dk_rpc.py` | Safe file writes, running programs (natively under FEX), HTTPS, the call contract |
+| `backend/src/main.rs` | Entry point: answers the panel's calls and hands the work on |
+| `backend/src/control.rs` | Controls, scheduling, startup, monitoring and recovery |
+| `backend/src/state.rs` | What the plugin remembers while it runs, and the slider ranges |
+| `backend/src/effects.rs` | The SDR atom and the looks: applying them and restoring what was there |
+| `backend/src/panel.rs` | Which panel is driven: gamut, HDR support, the SDR mapping, docking |
+| `backend/src/x11.rs` | gamescope's X servers and atoms, through `xprop` |
+| `backend/src/edid.rs` | EDID parsing: red and white points, HDR/PQ support |
+| `backend/src/lut.rs` | The colour maths and `.cube` text |
+| `backend/src/lutfile.rs` | Writing LUTs atomically, and `settings.json` (keys the plugin does not know survive a save) |
 | `src/index.tsx` | The panel, its About row and page |
 | `src/ui.tsx`, `src/about.tsx` | Shared panel parts: rows, states, the About page and its updater |
 | `src/writeQueue.ts` | Request ordering between the panel and the backend |
 
-GitHub Actions runs the backend tests on Linux and Windows (Python 3.14), then the
+GitHub Actions runs the backend tests on Linux and Windows, then the
 type check, dependency audit, panel tests, build and package with Node.js 24. On a tag build the package fails unless the tag, `plugin.json`,
 `package.json`, the lockfile and the newest CHANGELOG release agree. It uploads the
 ZIP as a build artifact; it does not publish a release.
@@ -302,8 +312,6 @@ size and SHA-256 GitHub reports. It never falls back to an older release. Versio
    tag build if it differs from `plugin.json` or the newest CHANGELOG heading.
 4. Publish a GitHub release for the tag - not a draft or prerelease - and attach the
    ZIP from `artifacts/` you built in step 2 (the CI artifact is wrapped in a second ZIP).
-
-To measure LUT generation locally, use `python scripts/benchmark_lut.py`.
 
 ## Credits
 

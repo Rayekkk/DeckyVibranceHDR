@@ -1,0 +1,128 @@
+{
+ "name": "DeckyVibranceHDR",
+ "home": "standard/home",
+ "mounts": {
+  "/usr/local/bin": "x11",
+  "/tmp/.X11-unix": "sockets",
+  "/sys/class/drm": "drm-lcd"
+ },
+ "env": {
+  "PATH": "/usr/local/bin:/usr/bin:/bin"
+ },
+ "steps": [
+  {
+   "sleep": 21
+  },
+  {
+   "parallel": [
+    {
+     "call": "get_state"
+    },
+    {
+     "call": "get_version"
+    }
+   ]
+  },
+  {
+   "call": "set_sdr_enabled",
+   "args": [
+    true,
+    1.5
+   ]
+  },
+  {
+   "sleep": 0.6
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_sdr_saturation",
+   "args": [
+    2.6
+   ]
+  },
+  {
+   "sleep": 2
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_sdr_saturation",
+   "args": [
+    3
+   ]
+  },
+  {
+   "sleep": 2
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_hdr_enabled",
+   "args": [
+    true,
+    1.4
+   ]
+  },
+  {
+   "sleep": 1
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_sdr_saturation",
+   "args": [
+    1
+   ]
+  },
+  {
+   "sleep": 2
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_sdr_saturation",
+   "args": [
+    2.37
+   ]
+  },
+  {
+   "sleep": 2
+  },
+  {
+   "call": "set_sdr_enabled",
+   "args": [
+    false
+   ]
+  },
+  {
+   "sleep": 1
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_sdr_enabled",
+   "args": [
+    true
+   ]
+  },
+  {
+   "sleep": 2
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "lifecycle": "unload"
+  },
+  {
+   "lifecycle": "uninstall"
+  }
+ ]
+}

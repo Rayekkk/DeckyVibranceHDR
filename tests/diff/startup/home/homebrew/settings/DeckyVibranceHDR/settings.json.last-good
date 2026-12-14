@@ -1,0 +1,23 @@
+{
+ "sdr_enabled": "yes",
+ "hdr_enabled": true,
+ "sdr_saturation": 7,
+ "hdr_saturation": 1.25,
+ "games": {
+  "0": {},
+  "42": {
+   "name": "  Old\tGame ",
+   "sdr_saturation": 2.5
+  },
+  "43": 5,
+  "44": {
+   "name": 5,
+   "hdr_enabled": 1
+  }
+ },
+ "unknown": [
+  1,
+  2.5,
+  null
+ ]
+}

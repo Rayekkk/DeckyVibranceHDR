@@ -2,6 +2,13 @@
 
 All notable changes to Decky Vibrance HDR, newest first.
 
+## [2.0.0] - 2026-12-14
+
+### 🔧 Changed
+
+- **Plugin:** the backend is a native program instead of Python. Settings, the colours on screen and every function
+  in the panel stay as they were.
+
 ## [1.4.0] - 2026-12-08
 
 ### ✨ Added

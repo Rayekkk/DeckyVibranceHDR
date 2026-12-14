@@ -9,6 +9,8 @@ __pycache__/
 venv/
 
 # Build output
+bin/
+backend/target/
 dist/
 build/
 artifacts/
@@ -17,6 +19,7 @@ artifacts/
 
 # Plugin runtime
 settings.json
+!tests/diff/**/settings.json
 tests/_settings/
 *.log
 
