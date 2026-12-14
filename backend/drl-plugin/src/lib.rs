@@ -367,8 +367,21 @@ async fn serve(plugin: Plugin) -> i32 {
     if tokio::time::timeout(FINISH, finish).await.is_err() {
         error!("the unload and uninstall steps did not end within {FINISH:?}");
     }
-    let _ = std::fs::remove_file(&path);
+    remove_socket(Path::new(&path));
     0
+}
+
+/// Removes the socket, and the folder drl-plugin's `main.py` made for it on Decky Loader (`drl-plugin-*`, nobody else
+/// removes it); a folder of anything else stays, and so does one not empty.
+fn remove_socket(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    if let Some(folder) = path.parent()
+        && folder
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("drl-plugin-"))
+    {
+        let _ = std::fs::remove_dir(folder);
+    }
 }
 
 /// How long the unload and uninstall steps may take after the loader stopped the plugin.
@@ -895,6 +908,29 @@ mod tests {
                 .await;
         });
         assert_eq!(*order.borrow(), ["unload", "uninstall"]);
+    }
+
+    #[test]
+    fn the_socket_goes_and_so_does_the_folder_main_py_made_for_it() {
+        let base = std::env::temp_dir().join(format!("drl-socket-test-{}", std::process::id()));
+        let shim = base.join("drl-plugin-abc");
+        let core = base.join("sockets");
+        let full = base.join("drl-plugin-full");
+        for folder in [&shim, &core, &full] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("backend.sock"), "").unwrap();
+        }
+        std::fs::write(full.join("other"), "").unwrap();
+        remove_socket(&shim.join("backend.sock"));
+        remove_socket(&core.join("backend.sock"));
+        remove_socket(&full.join("backend.sock"));
+        assert!(!shim.exists(), "main.py's folder is removed");
+        assert!(
+            core.exists() && !core.join("backend.sock").exists(),
+            "the loader's folder stays"
+        );
+        assert!(full.join("other").exists(), "a folder not empty stays");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[cfg(unix)]
