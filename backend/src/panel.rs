@@ -14,7 +14,7 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Mutex;
 
-use drl_plugin::info;
+use dk::plugin::info;
 
 use crate::edid;
 use crate::effects::SDR_SOFT_STANDARD;

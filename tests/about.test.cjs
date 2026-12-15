@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 Rayek
-// The About row and page on the panel's real TSX (DeckyKit's frontend_harness.cjs). The page and its updater are
-// DeckyKit's about.tsx, tested there; here: the wiring to this plugin's RPCs, version, home folder and navigation.
+// The About row and page on the panel's real TSX (DeckyKit-RS's frontend_harness.cjs). The page and its updater are
+// DeckyKit-RS's about.tsx, tested there; here: the wiring to this plugin's RPCs, version, home folder and navigation.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { harness, all, settle } = require('./frontend_harness.cjs');

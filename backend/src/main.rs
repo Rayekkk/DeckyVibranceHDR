@@ -29,12 +29,11 @@ mod golden;
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
 use std::rc::Rc;
 
+use dk::plugin::{Plugin, info};
 use dk::rpc::{Boundary, Methods, Ready, ok};
 use dk::update::{Config, Updates};
-use drl_plugin::{Plugin, info};
 use serde_json::{Value, json};
 
 use state::{LOG, st};
@@ -42,55 +41,6 @@ use state::{LOG, st};
 const REPOSITORY: &str = "Rayekkk/DeckyVibranceHDR";
 /// Files every release keeps for the updaters of DeckyVibranceHDR 1.x, which require them.
 const LEGACY: [&str; 2] = ["vibrance_lut.py", "lego_updater.py"];
-
-/// The installed version as the loader understands it: DECKY_PLUGIN_VERSION (Decky takes it from package.json, so
-/// the panel and Decky's list never disagree), else plugin.json, else the version this program was built as.
-fn plugin_version(plugin_dir: &Path) -> String {
-    match std::env::var("DECKY_PLUGIN_VERSION") {
-        Ok(version) if !version.is_empty() => version,
-        _ => std::fs::read(plugin_dir.join("plugin.json"))
-            .ok()
-            .and_then(|d| serde_json::from_slice::<Value>(&d).ok())
-            .and_then(|v| {
-                v["version"]
-                    .as_str()
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-            })
-            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
-    }
-}
-
-/// Python's `str(value)` of a value the panel sent.
-fn str_of(value: &Value) -> String {
-    fn repr(value: &Value) -> String {
-        match value {
-            Value::Null => "None".into(),
-            Value::Bool(true) => "True".into(),
-            Value::Bool(false) => "False".into(),
-            Value::Number(n) => match n.as_f64() {
-                Some(f) if n.is_f64() => dk::json::float_repr(f),
-                _ => n.to_string(),
-            },
-            Value::String(s) => dk::json::py_repr(s),
-            Value::Array(items) => {
-                let items: Vec<String> = items.iter().map(repr).collect();
-                format!("[{}]", items.join(", "))
-            }
-            Value::Object(map) => {
-                let items: Vec<String> = map
-                    .iter()
-                    .map(|(k, v)| format!("{}: {}", dk::json::py_repr(k), repr(v)))
-                    .collect();
-                format!("{{{}}}", items.join(", "))
-            }
-        }
-    }
-    match value {
-        Value::String(s) => s.clone(),
-        other => repr(other),
-    }
-}
 
 fn public() -> Value {
     Value::Object(st().public.clone())
@@ -127,7 +77,7 @@ fn plugin(updates: Rc<Updates>, version: String, home: String, ready: Ready) -> 
             &[],
             move |[expected]| {
                 let u = u2.clone();
-                async move { Ok(u.download(&str_of(&expected)).await) }
+                async move { Ok(u.download(&dk::py::str_of(&expected)).await) }
             },
         )
         .rpc(
@@ -199,15 +149,21 @@ fn plugin(updates: Rc<Updates>, version: String, home: String, ready: Ready) -> 
 }
 
 fn main() {
-    let home = drl_plugin::user_home().unwrap_or_default();
-    let plugin_dir = drl_plugin::plugin_dir().unwrap_or_default();
-    let version = plugin_version(&plugin_dir);
-    effects::set_settings_dir(drl_plugin::settings_dir().unwrap_or_default());
-    control::set_settings_path(
-        drl_plugin::settings_dir()
-            .unwrap_or_default()
-            .join("settings.json"),
+    // without these folders every path would be relative to wherever the process was started
+    let folders = (
+        dk::user_home(),
+        dk::plugin::plugin_dir(),
+        dk::plugin::settings_dir(),
     );
+    let (Ok(home), Some(plugin_dir), Some(settings_dir)) = folders else {
+        eprintln!(
+            "DeckyVibranceHDR cannot start: Decky did not say where the home, plugin and settings folders are"
+        );
+        std::process::exit(1);
+    };
+    let version = dk::plugin_version(&plugin_dir, env!("CARGO_PKG_VERSION"));
+    effects::set_settings_dir(settings_dir.clone());
+    control::set_settings_path(settings_dir.join("settings.json"));
     let mut config = Config::new(
         REPOSITORY,
         "DeckyVibranceHDR",

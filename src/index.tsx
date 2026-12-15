@@ -13,10 +13,10 @@ import {
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useEffect, useState } from "react";
-import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "./about";
-import { Result, settle } from "./result";
-import { ActionButton, colors, confirmAction, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "./ui";
-import { createWriteQueue } from "./writeQueue";
+import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
+import { Result, settle } from "@rayek/deckykit/frontend/result";
+import { ActionButton, colors, confirmAction, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "@rayek/deckykit/frontend/ui";
+import { createWriteQueue } from "@rayek/deckykit/frontend/writeQueue";
 
 const NAME = "Decky Vibrance HDR";
 

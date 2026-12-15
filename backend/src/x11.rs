@@ -86,24 +86,9 @@ fn program() -> String {
     }
 }
 
-/// Whether xprop is on the PATH children get (`shutil.which("xprop", path=...)`).
+/// Whether the xprop this plugin runs is there.
 pub fn installed() -> bool {
-    let env = process::system_env(&[]);
-    let path = env
-        .get(std::ffi::OsStr::new("PATH"))
-        .cloned()
-        .unwrap_or_default();
-    std::env::split_paths(&path).any(|dir| {
-        let file = dir.join("xprop");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(&file)
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        }
-        #[cfg(not(unix))]
-        file.is_file()
-    })
+    process::which(&program()).is_some()
 }
 
 fn timeout() -> Duration {

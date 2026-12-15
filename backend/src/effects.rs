@@ -9,10 +9,10 @@
 //! that branch's native gamut, so writing it back is the only value that means "off" on either kind of panel (1.0 is
 //! neutral on one branch and the harshest setting on the other).
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use drl_plugin::{error, info};
+use dk::plugin::{error, info};
 
 use crate::lut::Encoding;
 use crate::lutfile;
@@ -69,14 +69,12 @@ pub fn sdr_split(value: f64) -> (f64, f64) {
 }
 
 pub fn runtime_dir() -> String {
-    let env = std::env::var("DECKY_PLUGIN_RUNTIME_DIR").unwrap_or_default();
-    let path = if env.is_empty() {
-        SETTINGS_DIR
+    let path = match dk::plugin::runtime_dir() {
+        Some(dir) => dir.to_string_lossy().into_owned(),
+        None => SETTINGS_DIR
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    } else {
-        env
+            .clone(),
     };
     let _ = std::fs::create_dir_all(&path); // the LUT write that follows fails and reports it
     path
@@ -97,11 +95,9 @@ pub async fn write_look(
 ) -> Option<String> {
     let path = Path::new(&runtime_dir()).join(format!("{prefix}-{slot}.cube"));
     let target = path.clone();
-    let built = tokio::task::spawn_blocking(move || {
-        lutfile::write(&target, saturation, encoding, white, &cancelled)
-    })
-    .await
-    .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
+    let built =
+        dk::blocking(move || lutfile::write(&target, saturation, encoding, white, &cancelled))
+            .await;
     match built {
         Err(e) => {
             // Retried every slow tick; by its text alone, as each try's temporary has a new name.
@@ -125,47 +121,11 @@ pub async fn write_look(
     }
 }
 
-/// os.path.realpath (not strict): symlinks resolved as far as the path exists.
-pub fn realpath(path: &Path) -> PathBuf {
-    let mut absolute = PathBuf::from("/");
-    let base = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    for component in base.components() {
-        match component {
-            Component::ParentDir => {
-                absolute.pop();
-            }
-            Component::Normal(part) => absolute.push(part),
-            _ => {}
-        }
-    }
-    let mut existing = absolute.clone();
-    let mut rest = vec![];
-    loop {
-        if let Ok(real) = std::fs::canonicalize(&existing) {
-            let mut out = real;
-            for part in rest.iter().rev() {
-                out.push(part);
-            }
-            return out;
-        }
-        match (
-            existing.file_name().map(|n| n.to_owned()),
-            existing.parent().map(Path::to_path_buf),
-        ) {
-            (Some(part), Some(parent)) => {
-                rest.push(part);
-                existing = parent;
-            }
-            _ => return absolute,
-        }
-    }
-}
-
 /// The slot number when `path` names one of this plugin's LUTs.
 pub fn own_look_slot(path: Option<&str>, prefix: &str) -> Option<u8> {
     let path = path.filter(|p| !p.is_empty())?;
-    let runtime = realpath(Path::new(&runtime_dir()));
-    let candidate = realpath(Path::new(path));
+    let runtime = dk::fs::realpath(Path::new(&runtime_dir()));
+    let candidate = dk::fs::realpath(Path::new(path));
     (0..2u8).find(|slot| candidate == runtime.join(format!("{prefix}-{slot}.cube")))
 }
 
@@ -322,6 +282,14 @@ pub async fn commit_look(look: Look, path: &str, slot: u8, value: f64) {
     if st().unloading {
         return;
     }
+    {
+        // ours before the write: a stop in the middle of it must know there is something to give back
+        let mut s = st();
+        if s.look(look).path.is_none() {
+            s.look(look).slot = slot;
+            s.look(look).path = Some(path.to_owned());
+        }
+    }
     if x11::write_string_atom(spec.atom, path).await {
         {
             let mut s = st();
@@ -336,10 +304,6 @@ pub async fn commit_look(look: Look, path: &str, slot: u8, value: f64) {
         return;
     }
     let mut s = st();
-    if s.look(look).path.is_none() {
-        s.look(look).slot = slot;
-        s.look(look).path = Some(path.to_owned());
-    }
     s.look(look).failures += 1;
     s.set_error(
         spec.error,
@@ -502,18 +466,5 @@ pub async fn reassert() {
         {
             reapply_look(look, &path, x11::read_string_atom(spec.atom).await).await;
         }
-    }
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn realpath_keeps_what_does_not_exist() {
-        assert_eq!(
-            realpath(Path::new("/nonexistent-x/a/../b.cube")),
-            PathBuf::from("/nonexistent-x/b.cube")
-        );
     }
 }

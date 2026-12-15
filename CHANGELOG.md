@@ -2,12 +2,23 @@
 
 All notable changes to Decky Vibrance HDR, newest first.
 
-## [2.0.0] - 2026-12-14
+## [2.0.0] - 2026-12-15
 
 ### 🔧 Changed
 
 - **Plugin:** the backend is a native program instead of Python. Settings, the colours on screen and every function
   in the panel stay as they were.
+- **Colors:** HDR, and SDR above 200% on standard screens, follow a slider sooner once it stops.
+- **Settings:** a moving slider is saved once, when it stops, instead of on almost every step.
+
+### 🐛 Fixed
+
+- **Colors:** turning the plugin off or updating it while a color change was being written could leave the stronger
+  colors on screen until gamescope restarted.
+- **Games:** stopping the plugin, for example with the console, just as a game started or ended could mix up the
+  everyday settings and the game's own.
+- **Plugin:** a color table of about 1 MB left by an interrupted build is removed at the next start and when the plugin
+  is uninstalled.
 
 ## [1.4.0] - 2026-12-08
 

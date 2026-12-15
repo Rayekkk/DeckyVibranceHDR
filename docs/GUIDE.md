@@ -249,6 +249,7 @@ git clone https://github.com/Rayekkk/DeckyVibranceHDR
 cd DeckyVibranceHDR
 npm ci
 npm run typecheck      # frontend types
+npm run test:copies    # the files copied from DeckyKit-RS are its own
 npm run test:frontend  # panel regression tests
 npm run test:backend   # the panel calls only methods the backend has
 npm run test:rust      # backend: format, clippy, tests (Windows and WSL), cargo deny
@@ -269,12 +270,12 @@ component provenance. Tests that need Linux run in WSL on Windows.
 `backend/src/golden.rs`, and `tests/diff/` compares the whole backend with 1.4.0
 (see its README).
 
-**Code layout.** `backend/dk` and `backend/drl-plugin` (the program's start and its
-calls from Decky or DeckyReloaded), `main.py`, `src/result.ts`, `src/writeQueue.ts`,
-`scripts/package.mjs`, `scripts/check-build.mjs`, `scripts/build-backend.sh`,
-`scripts/check-rust.sh`, `rollup.config.js`, the workflows in `.github/workflows/`
-and the matching files in `tests/` are shared with the author's other Decky plugins
-and kept identical across them.
+**Code layout.** The code shared with my other Decky plugins comes from
+[DeckyKit-RS](https://github.com/Rayekkk/DeckyKit-RS) at one tag, named in `package.json`,
+`backend/Cargo.toml` and `.github/workflows/`: the backend's `dk` crate, the panel parts
+(`@rayek/deckykit/frontend/*`: rows, states, the About page with its updater, request
+ordering) and the build and check scripts. `main.py`, `rollup.config.js` and a few files in
+`backend/` and `tests/` are its copies; `npm run test:copies` checks them.
 
 | File | Role |
 |---|---|
@@ -288,13 +289,11 @@ and kept identical across them.
 | `backend/src/lut.rs` | The colour maths and `.cube` text |
 | `backend/src/lutfile.rs` | Writing LUTs atomically, and `settings.json` (keys the plugin does not know survive a save) |
 | `src/index.tsx` | The panel, its About row and page |
-| `src/ui.tsx`, `src/about.tsx` | Shared panel parts: rows, states, the About page and its updater |
-| `src/writeQueue.ts` | Request ordering between the panel and the backend |
 
 GitHub Actions runs the backend tests on Linux and Windows, then the
 type check, dependency audit, panel tests, build and package with Node.js 24. On a tag build the package fails unless the tag, `plugin.json`,
 `package.json`, the lockfile and the newest CHANGELOG release agree. It uploads the
-ZIP as a build artifact; it does not publish a release.
+ZIP as a build artifact; on a tag it also makes a draft release.
 
 **Releasing.** The in-plugin updater looks only at the latest published GitHub
 release and needs exactly one asset named `DeckyVibranceHDR-<version>.zip`, whose
@@ -305,13 +304,11 @@ size and SHA-256 GitHub reports. It never falls back to an older release. Versio
    `package-lock.json`), set the same version in `plugin.json`, date the CHANGELOG
    entry and, after a device pass, update the version named in
    [What was tested](#what-was-tested).
-2. Commit, then run `npm run check` and `node scripts/package.mjs --release` on that
-   commit: `--release` refuses a ZIP while anything that ships or builds it has
-   uncommitted changes, so a release always matches a commit.
-3. Tag the commit `<version>` (for example `1.2.0`) and push the tag; CI fails the
-   tag build if it differs from `plugin.json` or the newest CHANGELOG heading.
-4. Publish a GitHub release for the tag - not a draft or prerelease - and attach the
-   ZIP from `artifacts/` you built in step 2 (the CI artifact is wrapped in a second ZIP).
+2. Commit and run `npm run check` on that commit.
+3. Tag the commit `<version>` (for example `1.2.0`) and push the tag. CI fails if it differs from
+   `plugin.json` or the newest CHANGELOG heading; otherwise it makes a draft release with the ZIP and
+   its `.sha256`.
+4. Install the draft's ZIP on a device, test it and publish the draft (not as a prerelease).
 
 ## Credits
 

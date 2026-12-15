@@ -18,10 +18,11 @@ The backend programs (bin/backend-*) statically link Rust crates, the Rust
 standard library and musl. Their licences are in
 third_party/rust/THIRD-PARTY-LICENSES.txt.
 
-main.py and backend/drl-plugin are the drl-plugin crate of DeckyReloaded
-(Copyright (c) 2026 DeckyReloaded contributors), licensed under MIT OR
-Apache-2.0, not under the BSD 3-Clause License above; its licence texts are
-in third_party/rust/THIRD-PARTY-LICENSES.txt.
+main.py is the shim of DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS,
+BSD 3-Clause). The backend programs link DeckyKit-RS's crates deckykit
+(BSD 3-Clause) and dk-plugin (MIT OR Apache-2.0, forked from DeckyReloaded's
+drl-plugin, Copyright (c) 2026 DeckyReloaded contributors); their licence texts
+are in third_party/rust/THIRD-PARTY-LICENSES.txt.
 
 The plugin shells out to `xprop` (xorg-xprop) to read and write the gamescope
 atoms. It is already part of SteamOS and is not redistributed here.

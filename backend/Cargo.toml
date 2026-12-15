@@ -1,13 +1,7 @@
-# DeckyVibranceHDR's backend, built for both processors by scripts/build-backend.sh. dk and drl-plugin are copies kept
-# by DeckyKit's `kit sync` (shared/rust); change them there.
+# DeckyVibranceHDR's backend, built for every processor plugin.json lists by DeckyKit-RS's build/build-backend.sh. The shared
+# code (dk, with the runtime as dk::plugin) comes from one DeckyKit-RS tag, the same in package.json and the workflows.
 [workspace]
 resolver = "3"
-members = [".", "dk", "drl-plugin"]
-
-# what dk and drl-plugin take from the workspace they are in
-[workspace.package]
-edition = "2024"
-repository = "https://github.com/DeckyReloaded/decky-reloaded"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -18,13 +12,12 @@ all = { level = "warn", priority = -1 }
 [package]
 name = "backend"
 version = "2.0.0"
-edition.workspace = true
+edition = "2024"
 license = "BSD-3-Clause"
 publish = false
 
 [dependencies]
-deckykit = { path = "dk" }
-drl-plugin = { path = "drl-plugin" }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.2.1", version = "=0.2.1", features = ["update"] }
 # float_roundtrip: a number from the panel or settings.json is the same double Python's float() gives; preserve_order:
 # keys stay in Python's dict order
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
@@ -34,7 +27,8 @@ tokio = { version = "1", default-features = false, features = ["rt", "sync", "ti
 nix = { version = "0.30", default-features = false, features = ["fs"] }
 
 [dev-dependencies]
-sha2 = { version = "0.11", default-features = false }
+# dk::fs::fault
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.2.1", version = "=0.2.1", features = ["testing"] }
 
 [lints]
 workspace = true

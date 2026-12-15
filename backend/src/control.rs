@@ -3,12 +3,12 @@
 
 //! The logic behind every RPC, its workers and the monitor (vibrance_control.py).
 //!
-//! Python's asyncio loop is drl-plugin's one thread here, so code between two awaits runs alone as it does there;
+//! Python's asyncio loop is dk::plugin's one thread here, so code between two awaits runs alone as it does there;
 //! xprop runs from that thread (dk::process), a LUT build and a settings write on a blocking thread (Python: the
 //! default executor).
 //!
-//! - A slider is acted on once it stops moving: a LUT build costs a third of a second in Python (DEBOUNCE_S); the SDR
-//!   atom and the settings file coalesce SDR_COALESCE_S, so a drag never writes out of order.
+//! - A slider is acted on once it stops moving: a LUT build costs some tens of milliseconds (DEBOUNCE_S), a save four
+//!   fsyncs (SLIDER_SAVE_S; any other change is saved at once); the SDR atom coalesces SDR_COALESCE_S, so a drag never writes out of order.
 //! - After a suspend (CLOCK_BOOTTIME gaining on the monotonic clock) and after startup, the values go back several
 //!   times (REASSERT_DELAYS_S): gamescope can clobber them while it settles.
 //! - gamescope found at startup is a race, not a verdict: the plugin keeps looking, and waits for its atoms to stop
@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use drl_plugin::{error, info, warn};
+use dk::plugin::{error, info, warn};
 use serde_json::{Map, Value};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncGuard, Notify};
 use tokio::task::AbortHandle;
@@ -42,8 +42,11 @@ use crate::state::{
 };
 use crate::x11::{self, ATOM_SDR_WIDENESS};
 
-const DEBOUNCE_S: f64 = 0.25;
+/// Longer than the time between two steps of a held slider: a colour table is a 1 MB write, so one per move, not one
+/// per step.
+const DEBOUNCE_S: f64 = 0.2;
 const SDR_COALESCE_S: f64 = 0.05;
+const SLIDER_SAVE_S: f64 = DEBOUNCE_S;
 const SUSPEND_POLL_S: f64 = 1.0;
 const SUSPEND_SLACK_S: f64 = 2.0;
 const REASSERT_DELAYS_S: [f64; 5] = [0.3, 1.0, 2.5, 5.0, 8.0];
@@ -122,13 +125,6 @@ fn sched() -> std::sync::MutexGuard<'static, Sched> {
     SCHED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-async fn offload<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    match tokio::task::spawn_blocking(f).await {
-        Ok(v) => v,
-        Err(e) => std::panic::resume_unwind(e.into_panic()),
-    }
-}
-
 fn secs(s: f64) -> Duration {
     Duration::from_secs_f64(s)
 }
@@ -188,7 +184,7 @@ pub fn is_appid(appid: &str) -> bool {
 pub fn game_name(name: &Value, appid: &str) -> String {
     let name = name.as_str().map_or(String::new(), |n| {
         let words: Vec<&str> = n
-            .split(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
+            .split(dk::py::is_space)
             .filter(|w| !w.is_empty())
             .collect();
         words.join(" ").chars().take(100).collect()
@@ -373,7 +369,7 @@ pub async fn set_sdr_saturation(value: &Value) -> Answer {
     let changed = value != st().f("sdr_saturation");
     st().set("sdr_saturation", value);
     if changed {
-        schedule_save();
+        schedule_save_in(SLIDER_SAVE_S);
         schedule_sdr();
         schedule_look(Look::Sdr);
     } else {
@@ -404,7 +400,7 @@ pub async fn set_hdr_saturation(value: &Value) -> Answer {
     let changed = value != st().f("hdr_saturation");
     st().set("hdr_saturation", value);
     if changed {
-        schedule_save();
+        schedule_save_in(SLIDER_SAVE_S);
         schedule_look(Look::Hdr);
     } else {
         retry_settings_save();
@@ -613,12 +609,13 @@ async fn apply_values(mut values: Map<String, Value>) {
         let s = st();
         values["sdr_enabled"] == true && !s.b("sdr_enabled") && !s.b("external_display")
     };
+    // before any await: a stop saves what is here under the scope switch_scope has just set
+    st().public.extend(values);
     if capture {
         capture_sdr_baseline().await;
     }
     let apply = {
-        let mut s = st();
-        s.public.extend(values);
+        let s = st();
         !s.disconnected && !s.b("external_display")
     };
     if apply {
@@ -679,6 +676,10 @@ fn persist() {
 }
 
 fn schedule_save() {
+    schedule_save_in(SDR_COALESCE_S);
+}
+
+fn schedule_save_in(delay: f64) {
     let token = {
         let mut s = st();
         if !s.settings_loaded {
@@ -703,7 +704,9 @@ fn schedule_save() {
                 let saved = lutfile::saved().clone();
                 settings_values(&saved)
             };
-            let error = offload(move || write_settings(Some(values))).await;
+            let error = dk::blocking(move || Ok(write_settings(Some(values))))
+                .await
+                .unwrap_or_else(|e| format!("could not save settings: {}", e.shown()));
             let _guard = MUTATION.lock().await;
             let mut s = st();
             if token == s.save_generation && !s.unloading {
@@ -712,7 +715,7 @@ fn schedule_save() {
             }
         })
     });
-    queue_worker("settings", token, run, SDR_COALESCE_S);
+    queue_worker("settings", token, run, delay);
 }
 
 fn worker_alive(component: &str) -> bool {
@@ -1323,7 +1326,26 @@ pub async fn main() {
     }
     x11::TIMEOUT_MS.store(3000, Ordering::SeqCst);
     info!("{LOG} LUT worker: in-process");
-    offload(lutfile::wait_for_writer).await;
+    let folders = [
+        PathBuf::from(effects::runtime_dir()),
+        settings_path()
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_default(),
+    ];
+    let swept = dk::blocking(move || {
+        lutfile::wait_for_writer();
+        // what writes killed in an earlier run left; a colour table is about 1 MB
+        folders
+            .iter()
+            .try_for_each(|f| dk::fs::sweep_temp(f).map(drop))
+    });
+    if let Err(e) = swept.await {
+        warn!(
+            "{LOG} could not remove leftover temp files: {}",
+            e.message()
+        );
+    }
     if st().unloading {
         return;
     }
@@ -1374,7 +1396,7 @@ async fn load_settings() -> bool {
     let mut logged = None;
     while !st().unloading {
         let path = settings_path();
-        let failure = match offload(move || lutfile::load_settings(&path)).await {
+        let failure = match dk::blocking(move || lutfile::load_settings(&path)).await {
             Ok(notice) => {
                 if !notice.is_empty() {
                     warn!("{LOG} {notice}");
@@ -1591,14 +1613,7 @@ pub async fn uninstall() {
     }
     // A LUT build still finishing on its thread could recreate a file behind the cleanup.
     lutfile::wait_for_writer();
-    for look in Look::ALL {
-        for slot in 0..2 {
-            let _ = std::fs::remove_file(
-                PathBuf::from(effects::runtime_dir())
-                    .join(format!("{}-{slot}.cube", look.spec().prefix)),
-            );
-        }
-    }
+    lutfile::remove_all(&PathBuf::from(effects::runtime_dir()));
 }
 
 #[cfg(test)]

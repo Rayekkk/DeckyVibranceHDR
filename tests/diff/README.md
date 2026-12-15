@@ -2,11 +2,12 @@
 
 Each case gives the Python backend of 1.4.0 and the Rust backend the same calls in the same sandbox and compares
 their answers, the files they write (bytes and modes, every colour table included), the final gamescope properties
-and the `xprop` writes. Run in WSL or Linux, Python 3.14, with DeckyReloaded's `tests/compat/diff.py`:
+and the `xprop` writes. Run in WSL or Linux, Python 3.14, with `tools/compare/diff.py` of a
+DeckyKit-RS checkout next to this repository:
 
 ```sh
 git archive 1.4.0 | tar -x -C /tmp/vibrance-1.4.0   # the version in plugin.json set to the Rust build's (2.0.0)
-python3.14 diff.py tests/diff/main.json --python /tmp/vibrance-1.4.0 --rust bin/backend-x86_64
+python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /tmp/vibrance-1.4.0 --rust bin/backend-x86_64
 ```
 
 gamescope is `x11/xprop`, a stand-in that keeps the root properties of `:0` and `:1` in `~/.fake-x11.json` (from the
@@ -24,3 +25,10 @@ so that both backends finish settling and putting the properties back after star
 
 `checked_at` (the time of the update check) and the name of a `.corrupt-*` copy are left out. Sleep and wake, docking
 and gamescope restarts are covered by the Rust tests and on the device.
+
+Differences that are not a fault:
+
+- `standard` sometimes reports one SDR write more on one side, with the same value as the next: the monitor's check
+  (every 4 s) came between a slider step and its own write 50 ms later. Both backends do this; run the case again.
+- The slider timings differ on purpose: a colour table is built 0.2 s after the last step (1.4.0: 0.25 s), settings are
+  saved 0.2 s after it (1.4.0: 0.05 s). The steps wait longer than either.

@@ -4,9 +4,11 @@
 //! What reaches the display or the disk, checked against the Python plugin's own output (golden.rs, written by
 //! tests/golden.py from DeckyVibranceHDR 1.4.0), and the plugin's whole life against a stand-in xprop.
 
+#[cfg(target_os = "linux")]
+use std::future::Future;
 use std::path::PathBuf;
 
-use sha2::Digest;
+use dk::fs::{fault, sha256, sweep_temp};
 
 use crate::golden::{EDIDS, LUTS, SDR_SPLIT, SETTINGS_JSON};
 use crate::lut::{self, Encoding};
@@ -18,10 +20,6 @@ fn encoding(name: &str) -> Encoding {
     } else {
         Encoding::G22
     }
-}
-
-fn sha256(data: &[u8]) -> String {
-    dk::fs::hex(&sha2::Sha256::digest(data))
 }
 
 /// A folder of its own for each test, removed afterwards.
@@ -197,6 +195,7 @@ fn damaged_settings_are_kept_and_named_in_the_notice() {
 #[cfg(unix)]
 #[test]
 fn a_lut_file_is_published_whole_and_not_rebuilt() {
+    let _builds = builds();
     let dir = Scratch::new("lutfile");
     let path = dir.0.join("hdr-look-1.cube");
     let (_, saturation, _, x, y, sha) = LUTS[4];
@@ -220,6 +219,112 @@ fn a_lut_file_is_published_whole_and_not_rebuilt() {
     assert_eq!(leftovers, 0);
 }
 
+/// `lutfile::DISABLED` is the whole process's, and the life test ends with it set.
+static BUILDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn builds() -> std::sync::MutexGuard<'static, ()> {
+    let guard = BUILDS.lock().unwrap_or_else(|e| e.into_inner());
+    lutfile::DISABLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    guard
+}
+
+fn names(folder: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_lut_killed_or_out_of_space_at_any_step_leaves_a_whole_table() {
+    let _builds = builds();
+    let dir = Scratch::new("lut-faults");
+    let path = dir.0.join("hdr-look-0.cube");
+    let build = |saturation| lutfile::write(&path, saturation, Encoding::Pq, lut::D65, &|| false);
+    assert!(build(1.1).unwrap());
+    let old = std::fs::read(&path).unwrap();
+    fault::record();
+    assert!(build(1.2).unwrap());
+    let steps = fault::steps().len();
+    fault::clear();
+    let new = std::fs::read(&path).unwrap();
+    assert!(steps > 2 && old != new);
+
+    std::fs::write(&path, &old).unwrap();
+    fault::fail_after_bytes(1000, fault::ENOSPC);
+    assert!(build(1.2).is_err());
+    fault::clear();
+    assert_eq!(std::fs::read(&path).unwrap(), old);
+    assert_eq!(names(&dir.0), ["hdr-look-0.cube"]);
+
+    let mut left = 0;
+    for step in 0..steps {
+        std::fs::write(&path, &old).unwrap();
+        fault::kill_at_step(step);
+        let _ = build(1.2);
+        fault::clear();
+        let now = std::fs::read(&path).unwrap();
+        assert!(now == old || now == new, "step {step}");
+        left += sweep_temp(&dir.0).unwrap().len(); // what the next start does
+        assert_eq!(names(&dir.0), ["hdr-look-0.cube"], "step {step}");
+    }
+    assert!(left > 0, "no step left a temp file: nothing was tested");
+}
+
+#[test]
+fn settings_survive_a_full_disk_and_a_kill_at_any_step() {
+    let dir = Scratch::new("settings-faults");
+    let path = dir.0.join("settings.json");
+    let values = |sdr: f64| {
+        let values = serde_json::json!({"sdr_saturation": sdr});
+        values.as_object().unwrap().clone()
+    };
+    let mut saved = serde_json::Map::new();
+    lutfile::write_settings(&mut saved, &path, values(2.0)).unwrap();
+    fault::record();
+    lutfile::write_settings(&mut saved, &path, values(2.5)).unwrap();
+    let steps = fault::steps().len();
+    fault::fail_after_bytes(0, fault::ENOSPC);
+    assert!(lutfile::write_settings(&mut saved, &path, values(3.0)).is_err());
+    fault::clear();
+    assert_eq!(saved, values(2.5), "a failed save is not taken as saved");
+    for step in 0..steps {
+        lutfile::write_settings(&mut saved, &path, values(2.0)).unwrap();
+        fault::kill_at_step(step);
+        let _ = lutfile::write_settings(&mut saved, &path, values(2.5));
+        fault::clear();
+        sweep_temp(&dir.0).unwrap();
+        let read = dk::fs::read_json(&path, serde_json::Value::Null, &Default::default()).unwrap();
+        let kept = read["sdr_saturation"].as_f64();
+        assert!(matches!(kept, Some(2.0 | 2.5)), "step {step}: {read}");
+        assert_eq!(names(&dir.0), ["settings.json", "settings.json.last-good"]);
+    }
+}
+
+#[test]
+fn uninstalling_removes_every_table_and_the_rest_of_a_killed_build_only() {
+    let dir = Scratch::new("uninstall");
+    for name in [
+        "hdr-look-0.cube",
+        "sdr-look-1.cube",
+        ".hdr-look-1.cube.4242.0123456789ab.tmp",
+        "sdr-look-0.cube.x1.tmp", // versions before 1.4
+        "hdr-look-2.cube",
+        "settings.json",
+        "theirs.cube",
+    ] {
+        std::fs::write(dir.0.join(name), "x").unwrap();
+    }
+    lutfile::remove_all(&dir.0);
+    assert_eq!(
+        names(&dir.0),
+        ["hdr-look-2.cube", "settings.json", "theirs.cube"]
+    );
+}
+
 /// The plugin's whole life against the stand-in xprop (tests/diff/x11/xprop, needs python3): start, SDR and HDR on,
 /// then the unload puts every atom back as it was. Linux only.
 #[cfg(target_os = "linux")]
@@ -238,7 +343,11 @@ fn the_screen_is_given_back_on_unload() {
         eprintln!("python3 is missing: skipped");
         return;
     }
+    let _builds = builds();
     let dir = Scratch::new("life");
+    let leftover = ".hdr-look-0.cube.4194305.0123456789ab.tmp"; // a build killed in an earlier run
+    std::fs::create_dir_all(dir.0.join("settings")).unwrap();
+    std::fs::write(dir.0.join("settings").join(leftover), "x").unwrap();
     let fake = dir.0.join("xprop");
     std::fs::write(&fake, include_str!("../../tests/diff/x11/xprop")).unwrap();
     {
@@ -273,6 +382,7 @@ fn the_screen_is_given_back_on_unload() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert_eq!(st().public["reason"], "ready");
+        assert!(!dir.0.join("settings").join(leftover).exists());
         let state = control::set_sdr_enabled(&json!(true), Some(&json!(2.0)))
             .await
             .unwrap();
@@ -291,9 +401,21 @@ fn the_screen_is_given_back_on_unload() {
         assert_eq!(st().public["hdr_applied"], true, "{:?}", st().public);
         let look = read()[&display]["GAMESCOPE_COLOR_LOOK_PQ"][1].clone();
         assert!(
-            look.as_str().unwrap().ends_with("hdr-look-1.cube\""),
+            // either of the two files: which one depends on the tests before this one
+            look.as_str().unwrap().contains("/settings/hdr-look-"),
             "{look}"
         );
+        let saved = || -> Value {
+            let data = std::fs::read(dir.0.join("settings/settings.json")).unwrap();
+            serde_json::from_slice::<Value>(&data).unwrap()["sdr_saturation"].clone()
+        };
+        for step in [1.5, 1.6, 1.7] {
+            control::set_sdr_saturation(&json!(step)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(saved(), 2.0, "a moving slider is not saved");
+        }
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        assert_eq!(saved(), 1.7);
         let refused = control::set_hdr_saturation(&json!("x")).await.unwrap_err();
         assert_eq!(refused.0, "saturation must be a finite number");
         control::unload().await;
@@ -302,12 +424,156 @@ fn the_screen_is_given_back_on_unload() {
     let after = read();
     assert_eq!(after[":0"], atoms, "every atom as the plugin found it");
     assert_eq!(after[":1"], atoms);
-    assert!(!dir.0.join("settings/hdr-look-1.cube").exists());
+    let left = names(&dir.0.join("settings"));
+    assert!(!left.iter().any(|n| n.contains(".cube")), "{left:?}");
     let saved: Value =
         serde_json::from_slice(&std::fs::read(dir.0.join("settings/settings.json")).unwrap())
             .unwrap();
     assert_eq!(
         saved,
-        json!({"sdr_enabled": true, "hdr_enabled": true, "sdr_saturation": 2.0, "hdr_saturation": 1.3})
+        json!({"sdr_enabled": true, "hdr_enabled": true, "sdr_saturation": 1.7, "hdr_saturation": 1.3})
     );
+}
+
+/// The plugin started against the stand-in xprop, stopped while one xprop that has already done its work still runs:
+/// `before` sets the plugin up, `change` is under way when the stop comes, `slow` is in that xprop's arguments. The
+/// X server and settings.json afterwards.
+#[cfg(target_os = "linux")]
+fn stopped_during<A, B>(
+    name: &str,
+    slow: &str,
+    before: impl FnOnce() -> A,
+    change: impl FnOnce() -> B,
+) -> Option<(serde_json::Value, serde_json::Value)>
+where
+    A: Future<Output = ()>,
+    B: Future<Output = ()> + 'static,
+{
+    use crate::control;
+    use crate::state::st;
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    if std::process::Command::new("python3")
+        .arg("-V")
+        .output()
+        .is_err()
+    {
+        eprintln!("python3 is missing: skipped");
+        return None;
+    }
+    let _builds = builds();
+    let dir = Scratch::new(name);
+    std::fs::create_dir_all(dir.0.join("settings")).unwrap();
+    let wrapper = r#"#!/bin/sh
+here=$(dirname "$0")
+"$here/fake" "$@" || exit
+if [ -f "$here/slow" ]; then
+    case "$*" in *"$(cat "$here/slow")"*) touch "$here/hit"; sleep 2 ;; esac
+fi
+"#;
+    for (file, text) in [
+        ("fake", include_str!("../../tests/diff/x11/xprop")),
+        ("xprop", wrapper),
+    ] {
+        std::fs::write(dir.0.join(file), text).unwrap();
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.0.join(file), mode).unwrap();
+    }
+    let servers = json!({":0": theirs()});
+    std::fs::write(dir.0.join("x11.json"), servers.to_string()).unwrap();
+    *x11::PROGRAM.lock().unwrap() = dir.0.join("xprop").to_string_lossy().into_owned();
+    effects::set_settings_dir(dir.0.join("settings"));
+    control::set_settings_path(dir.0.join("settings/settings.json"));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    tokio::task::LocalSet::new().block_on(&runtime, async {
+        let until = async |what: &str, done: &dyn Fn() -> bool| {
+            for _ in 0..200 {
+                if done() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("timed out: {what}");
+        };
+        control::main().await;
+        until("ready", &|| st().public["ready"] == true).await;
+        before().await;
+        std::fs::write(dir.0.join("slow"), slow).unwrap();
+        let change = tokio::task::spawn_local(change());
+        until("the slow xprop", &|| dir.0.join("hit").exists()).await;
+        std::fs::remove_file(dir.0.join("slow")).unwrap();
+        control::unload().await;
+        change.abort(); // the process ends here
+    });
+    let json = |path: &str| serde_json::from_slice(&std::fs::read(dir.0.join(path)).unwrap());
+    Some((
+        json("x11.json").unwrap(),
+        json("settings/settings.json").unwrap(),
+    ))
+}
+
+/// gamescope's atoms before the plugin, with a look of somebody else's.
+#[cfg(target_os = "linux")]
+fn theirs() -> serde_json::Value {
+    serde_json::json!({
+        "GAMESCOPE_FOCUSED_APP": ["CARDINAL", "0"],
+        "GAMESCOPE_DISPLAY_IS_EXTERNAL": ["CARDINAL", "0"],
+        "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS": ["CARDINAL", (-1.0f32).to_bits().to_string()],
+        "GAMESCOPE_COLOR_LOOK_PQ": ["UTF8_STRING", "\"/usr/share/gamescope/looks/theirs.cube\""],
+    })
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stop_during_the_first_look_gives_the_old_look_back() {
+    use crate::control;
+    use serde_json::json;
+
+    let stopped = stopped_during(
+        "stop-look",
+        "-set GAMESCOPE_COLOR_LOOK_PQ",
+        async || {},
+        async || {
+            let (on, value) = (json!(true), json!(1.3));
+            control::set_hdr_enabled(&on, Some(&value)).await.unwrap();
+        },
+    );
+    if let Some((x11, _)) = stopped {
+        assert_eq!(x11[":0"], theirs());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
+    use crate::control;
+    use serde_json::json;
+
+    let stopped = stopped_during(
+        "stop-game",
+        "-root GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS",
+        async || {
+            let (on, off) = (json!(true), json!(false));
+            let value = json!(2.0);
+            control::set_sdr_enabled(&on, Some(&value)).await.unwrap();
+            control::set_game(&json!("42"), &json!("Game"))
+                .await
+                .unwrap();
+            control::set_own_settings(&on, &json!("42")).await.unwrap();
+            control::set_sdr_enabled(&off, None).await.unwrap();
+        },
+        async || {
+            control::set_game(&json!(""), &json!("")).await.unwrap();
+        },
+    );
+    if let Some((_, saved)) = stopped {
+        assert_eq!(saved["sdr_enabled"], true, "{saved}");
+        assert_eq!(saved["sdr_saturation"], 2.0, "{saved}");
+        assert_eq!(saved["games"]["42"]["sdr_enabled"], false, "{saved}");
+    }
 }

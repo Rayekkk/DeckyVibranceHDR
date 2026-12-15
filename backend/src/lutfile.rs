@@ -19,6 +19,7 @@ use dk::fs::{self, Content, Json, WriteOptions};
 use serde_json::{Map, Value};
 
 use crate::lut::{self, Encoding, LutError};
+use crate::state::Look;
 use crate::x11::{FileIdentity, file_identity};
 
 /// 33 points: the usual size for a creative LUT; gamescope accepts 2 to 128.
@@ -141,6 +142,24 @@ pub fn write(
         }
     }
     Ok(true)
+}
+
+/// Delete every colour table of the plugin in `folder`, also the temp file of one whose write was killed.
+pub fn remove_all(folder: &Path) {
+    let ours = |name: &str| {
+        Look::ALL.iter().any(|look| {
+            (0..2).any(|slot| {
+                let table = format!("{}-{slot}.cube", look.spec().prefix);
+                let rest = name.strip_prefix('.').unwrap_or(name).strip_prefix(&table);
+                rest.is_some_and(|r| r.is_empty() || (r.starts_with('.') && r.ends_with(".tmp")))
+            })
+        })
+    };
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if ours(&entry.file_name().to_string_lossy()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Return once no build holds the files.

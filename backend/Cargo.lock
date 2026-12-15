@@ -19,10 +19,8 @@ name = "backend"
 version = "2.0.0"
 dependencies = [
  "deckykit",
- "drl-plugin",
  "nix 0.30.1",
  "serde_json",
- "sha2",
  "tokio",
 ]
 
@@ -76,12 +74,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
-name = "const-oid"
-version = "0.10.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
-
-[[package]]
 name = "constant_time_eq"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -119,15 +111,15 @@ dependencies = [
 
 [[package]]
 name = "deckykit"
-version = "0.1.0"
+version = "0.2.1"
+source = "git+https://github.com/Rayekkk/DeckyKit-RS?tag=v0.2.1#a187542224367cc1bcd9abd8d858c6bff34b86cc"
 dependencies = [
  "bytes",
- "drl-plugin",
+ "dk-plugin",
  "flate2",
  "http-body-util",
  "hyper",
  "hyper-util",
- "lzma-rust2",
  "nix 0.30.1",
  "rustls-graviola",
  "serde",
@@ -146,13 +138,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
- "const-oid",
  "crypto-common",
 ]
 
 [[package]]
-name = "drl-plugin"
-version = "0.1.0-rc.1"
+name = "dk-plugin"
+version = "0.2.1"
+source = "git+https://github.com/Rayekkk/DeckyKit-RS?tag=v0.2.1#a187542224367cc1bcd9abd8d858c6bff34b86cc"
 dependencies = [
  "libc",
  "serde",
@@ -356,15 +348,6 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
-
-[[package]]
-name = "lzma-rust2"
-version = "0.16.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca93e534d1142d1d0dcca6d25fe302508a5dfb40b302802904577725ea0b695b"
-dependencies = [
- "sha2",
-]
 
 [[package]]
 name = "memchr"
