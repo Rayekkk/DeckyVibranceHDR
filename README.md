@@ -125,4 +125,4 @@ Most of this code was written by AI. What I tested, and what I haven't, is liste
 
 ## About this project
 
-Released under the [BSD 3-Clause](LICENSE) license; other licenses are listed in [NOTICE](NOTICE). Thanks to the [people and projects](docs/GUIDE.md#credits) it builds on. Not affiliated with Valve or Lenovo.
+Released under [GPL-3.0-or-later](LICENSE) with [additional terms](ADDITIONAL-TERMS.md). The logo and banner are not covered by it, see [NOTICE](NOTICE), which also lists the licenses of other code. Thanks to the [people and projects](docs/GUIDE.md#credits) it builds on. Not affiliated with Valve or Lenovo.

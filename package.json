@@ -7,7 +7,7 @@
   },
   "description": "Saturation control under gamescope for SDR and HDR, calibrated from the built-in panel's EDID.",
   "author": "Rayek",
-  "license": "BSD-3-Clause",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "build": "rollup -c && node node_modules/@rayek/deckykit/build/check-build.mjs && bash node_modules/@rayek/deckykit/build/build-backend.sh",
@@ -23,7 +23,7 @@
   "devDependencies": {
     "@decky/api": "^1.2.0",
     "@decky/ui": "^5.0.4",
-    "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#v0.2.1",
+    "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#v0.3.0",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-typescript": "^12.3.1",
     "@types/react": "^19.3.3",
@@ -43,6 +43,7 @@
       "docs/GUIDE.md",
       "CHANGELOG.md",
       "LICENSE",
+      "ADDITIONAL-TERMS.md",
       "NOTICE",
       "dist",
       "bin"

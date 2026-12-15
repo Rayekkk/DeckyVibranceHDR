@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 // The About row and page on the panel's real TSX (DeckyKit-RS's frontend_harness.cjs). The page and its updater are
 // DeckyKit-RS's about.tsx, tested there; here: the wiring to this plugin's RPCs, version, home folder and navigation.
@@ -38,7 +39,7 @@ test('About is the last row and opens its page; back and B return to its row', a
   assert.deepEqual([header.props.title, header.props.back, header.props.focus], ['About', 'Decky Vibrance HDR', true]);
   const page = of(tree, 'AboutPage').props;
   assert.deepEqual([page.name, page.version, page.license, page.source, page.home],
-    ['Decky Vibrance HDR', '1.2.0', 'BSD-3-Clause', 'github.com/Rayekkk/DeckyVibranceHDR', '/home/deck']);
+    ['Decky Vibrance HDR', '1.2.0', 'GPL-3.0-or-later', 'github.com/Rayekkk/DeckyVibranceHDR', '/home/deck']);
   assert.match(page.description, /^[A-Z].*\.$/, 'one sentence');
 
   header.props.onBack();

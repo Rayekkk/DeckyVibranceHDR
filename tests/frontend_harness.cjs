@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Runs the real TSX in a Node `vm` with controlled hooks, RPC calls, toasts, timers and clock: no React, no jest.
 //
 // Sources: DeckyLS/FSR4Injector tests/frontend_panel.cjs (vm + transpile, manual RPC answers, keep), LegionGo2Companion

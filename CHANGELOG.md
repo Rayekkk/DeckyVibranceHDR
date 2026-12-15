@@ -6,6 +6,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 ### 🔧 Changed
 
+- **Plugin:** the license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
 - **Plugin:** the backend is a native program instead of Python. Settings, the colours on screen and every function
   in the panel stay as they were.
 - **Colors:** HDR, and SDR above 200% on standard screens, follow a slider sooner once it stops.

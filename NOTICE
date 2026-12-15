@@ -1,7 +1,10 @@
 DeckyVibranceHDR
 Copyright (c) 2026 Rayek
 
-This product is licensed under the BSD 3-Clause License. See LICENSE for the full text.
+Decky Vibrance HDR is licensed under the GNU General Public License, version 3 or (at your option) any later version, see LICENSE, with
+the additional terms in ADDITIONAL-TERMS.md. Versions up to 1.4.0 stay under the BSD 3-Clause License they were released
+with. The source of every release, including that of the programs in bin/, is at its tag in
+https://github.com/Rayekkk/DeckyVibranceHDR.
 
 ================================================================================
 Third-party components
@@ -18,18 +21,13 @@ The backend programs (bin/backend-*) statically link Rust crates, the Rust
 standard library and musl. Their licences are in
 third_party/rust/THIRD-PARTY-LICENSES.txt.
 
-main.py is the shim of DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS,
-BSD 3-Clause). The backend programs link DeckyKit-RS's crates deckykit
-(BSD 3-Clause) and dk-plugin (MIT OR Apache-2.0, forked from DeckyReloaded's
-drl-plugin, Copyright (c) 2026 DeckyReloaded contributors); their licence texts
-are in third_party/rust/THIRD-PARTY-LICENSES.txt.
+main.py is the shim of DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS, GPL-3.0-or-later), a modified version of
+DeckyReloaded's (Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0). The backend programs link DeckyKit-RS's
+crates deckykit and dk-plugin; their licences, and the MIT and Apache-2.0 texts of the code dk-plugin was forked from, are
+in third_party/rust/THIRD-PARTY-LICENSES.txt.
 
 The plugin shells out to `xprop` (xorg-xprop) to read and write the gamescope
 atoms. It is already part of SteamOS and is not redistributed here.
-
-`lego_updater.py` originated in the author's other DeckyLoader plugins.
-This checkout contains further audit fixes; other repositories are maintained
-separately. It is not third-party code.
 
 ================================================================================
 Prior art
@@ -46,3 +44,21 @@ CLOCK_MONOTONIC against CLOCK_BOOTTIME came from, and the observation that
 gamescope can clobber these atoms while it re-initialises, so the values have to
 go back more than once. The implementation here is independent, but the insight
 is theirs and it is worth saying so.
+
+================================================================================
+Artwork
+================================================================================
+
+The logo, icon and banner images listed here are not covered by the GNU General Public License:
+Copyright (c) 2026 Rayek. All rights reserved.
+
+  docs/banner.png
+  docs/logo.png
+  docs/store.jpg
+
+You may copy and redistribute them unchanged together with unmodified versions of Decky Vibrance HDR, including builds made from
+its unmodified source, and show them to refer to Decky Vibrance HDR, for example in an article or a plugin store. A modified
+version must use its own artwork: replace these files before you distribute it. A fork on GitHub may keep them while it is
+used only to prepare changes for this repository.
+
+Screenshots may show the Steam interface and game artwork, which belong to their owners.

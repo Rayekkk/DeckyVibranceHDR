@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 """Stand-in for the `decky` module DeckyLoader injects, so main.py imports outside the loader.
 Import it first in every backend test: `import _harness  # noqa: F401`.

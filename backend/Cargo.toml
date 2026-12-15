@@ -13,11 +13,11 @@ all = { level = "warn", priority = -1 }
 name = "backend"
 version = "2.0.0"
 edition = "2024"
-license = "BSD-3-Clause"
+license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.2.1", version = "=0.2.1", features = ["update"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.3.0", version = "=0.3.0", features = ["update"] }
 # float_roundtrip: a number from the panel or settings.json is the same double Python's float() gives; preserve_order:
 # keys stay in Python's dict order
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
@@ -28,7 +28,7 @@ nix = { version = "0.30", default-features = false, features = ["fs"] }
 
 [dev-dependencies]
 # dk::fs::fault
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.2.1", version = "=0.2.1", features = ["testing"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.3.0", version = "=0.3.0", features = ["testing"] }
 
 [lints]
 workspace = true

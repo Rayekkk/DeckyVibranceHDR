@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+# Forked from DeckyReloaded's drl-plugin, Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0.
+#
 # The main.py of a plugin whose backend is in Rust (dk-plugin, DeckyKit-RS). Copy it unchanged next to plugin.json.
 #
 # Decky Loader imports it. It runs the program plugin.json names for this device's processor

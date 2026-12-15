@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 // https://github.com/Rayekkk/DeckyVibranceHDR
 
@@ -183,7 +184,7 @@ const Content: FC = () => {
     return (
       <PageShell onBack={back}>
         <PageHeader title="About" back={NAME} onBack={back} focus={visible} />
-        <AboutPage name={NAME} version={version} license="BSD-3-Clause" source="github.com/Rayekkk/DeckyVibranceHDR"
+        <AboutPage name={NAME} version={version} license="GPL-3.0-or-later" source="github.com/Rayekkk/DeckyVibranceHDR"
           description="Raises color saturation in SDR and HDR, calibrated from your built-in screen."
           notes="Copyright (c) 2026 Rayek. Dependency notices are included in the plugin package."
           updates={updates} home={about.home} />
