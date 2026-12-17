@@ -53,7 +53,7 @@ const SUSPEND_SLACK_S: f64 = 2.0;
 const REASSERT_DELAYS_S: [f64; 5] = [0.3, 1.0, 2.5, 5.0, 8.0];
 const GAMESCOPE_RETRY_FIRST_S: f64 = 1.0;
 const GAMESCOPE_RETRY_MAX_S: f64 = 15.0;
-const GAMESCOPE_SETTLE_S: f64 = 1.0;
+const GAMESCOPE_SETTLE_S: f64 = if cfg!(test) { 0.1 } else { 1.0 };
 const GAMESCOPE_SETTLE_TRIES: usize = 12;
 const SETTINGS_RETRY_S: f64 = 1.0;
 const CONFLICT_STRIKES: u32 = 3;
@@ -152,12 +152,19 @@ async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Refused> {
     Ok(Some(guard))
 }
 
+/// Seconds of suspend the tests pretend have passed.
+#[cfg(test)]
+static SLEPT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// Seconds since boot, counting suspend (CLOCK_BOOTTIME, which /proc/uptime reads); the monotonic clock without it.
 fn boottime(fallback: Instant) -> f64 {
-    std::fs::read_to_string("/proc/uptime")
+    let seconds = std::fs::read_to_string("/proc/uptime")
         .ok()
         .and_then(|t| t.split_whitespace().next().and_then(|v| v.parse().ok()))
-        .unwrap_or_else(|| fallback.elapsed().as_secs_f64())
+        .unwrap_or_else(|| fallback.elapsed().as_secs_f64());
+    #[cfg(test)]
+    let seconds = seconds + f64::from(SLEPT.load(Ordering::SeqCst));
+    seconds
 }
 
 /// _setting: each damaged field independently gets its default; old ranges are clamped.
@@ -1630,6 +1637,10 @@ pub async fn uninstall() {
     lutfile::wait_for_writer();
     lutfile::remove_all(&PathBuf::from(effects::runtime_dir()));
 }
+
+/// The plugin's life against a stand-in gamescope; inside this module to run its ticks by hand.
+#[cfg(all(test, target_os = "linux"))]
+mod scenarios;
 
 #[cfg(test)]
 mod tests {

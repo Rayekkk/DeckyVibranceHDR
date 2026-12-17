@@ -369,3 +369,76 @@ test('the plugin reports the running game once two reads agree, also with the me
   await settle();
   assert.equal(games().length, 2, 'reported once');
 });
+
+test('cancelling the dialog keeps the game its settings and puts the toggle back', async () => {
+  const modals = [];
+  const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });
+  h.render();
+  await settle();
+  h.respond('get_state', ok({ game: GAME, scope: GAME.appid, games: { [GAME.appid]: GAME.name } }));
+  await settle();
+  const own = toggles(h.render())[0];
+  own.props.onChange(false);
+  modals[0].props.onCancel();
+  await settle();
+  const after = toggles(h.render())[0];
+  assert.deepEqual(writes(h), []);
+  assert.equal(after.props.checked, true);
+  assert.notEqual(after.key, own.key, 'remounted: the switch had already moved on screen');
+});
+
+test('the reset says when it is the game\'s only, and a refused forget shows under its game', async () => {
+  const modals = [];
+  const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });
+  h.render();
+  await settle();
+  const games = { '730': 'Counter-Strike 2', [GAME.appid]: GAME.name };
+  h.respond('get_state', ok({ game: GAME, scope: GAME.appid, games }));
+  await settle();
+  const button = text => all(h.render()).find(n => n.type === 'ButtonItem' && String([n.props.children].flat().join('')).includes(text));
+  const alert = node => all(node).find(n => n.props?.role === 'alert')?.props.children;
+  assert.equal(button('Back to defaults').props.description, "Only this game's settings are reset.");
+  button('Counter-Strike 2').props.onClick();
+  modals[0].props.onOK();
+  await settle();
+  h.respond('forget_game', { ok: false, error: 'that game has no settings of its own', state: { ...baseState, games } });
+  await settle();
+  assert.equal(alert(button('Counter-Strike 2')), 'that game has no settings of its own');
+  assert.equal(alert(button('Elden Ring')), undefined);
+  assert.equal(button('Back to defaults').props.description, undefined);
+});
+
+test('a refused game report is sent again; a blip, a throwing router and an unloaded plugin send nothing', async () => {
+  let app, broken = false;
+  const Router = { get MainRunningApp() { if (broken) throw new Error('moved'); return app; } };
+  const h = harness({ keep: KEEP, ui: { Router }, responses: { get_state: ok() } });
+  const plugin = h.exports.default();
+  const games = () => h.calls.filter(c => c.name === 'set_game').map(c => c.args[0]);
+  const tick = async () => { h.advance(2000); await settle(); };
+  await settle();
+  h.respond('set_game', { ok: false, error: 'settings have not loaded; retry after startup' });
+  await settle();
+  await tick();
+  assert.deepEqual(games(), ['', ''], 'the backend was still loading');
+  await tick();
+  assert.equal(games().length, 2, 'one report at a time');
+  h.respond('set_game', ok());
+  await settle();
+
+  app = { appid: 5, display_name: 'Launcher' };
+  await tick();
+  app = undefined;
+  await tick();
+  await tick();
+  broken = true;
+  await tick();
+  broken = false;
+  assert.equal(games().length, 2);
+
+  plugin.onDismount();
+  app = { appid: 6, display_name: 'Game' };
+  await tick();
+  await tick();
+  await tick();
+  assert.equal(games().length, 2, 'unloaded');
+});

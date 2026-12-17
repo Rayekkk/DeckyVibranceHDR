@@ -49,6 +49,18 @@ pub static TIMEOUT_MS: AtomicU64 = AtomicU64::new(3000);
 #[cfg(test)]
 pub static PROGRAM: Mutex<String> = Mutex::new(String::new());
 
+/// The folder of the X servers' sockets; the tests put their own here.
+#[cfg(test)]
+pub static SOCKETS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn socket_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = &*SOCKETS.lock().unwrap_or_else(|e| e.into_inner()) {
+        return dir.clone();
+    }
+    PathBuf::from(SOCKET_DIR)
+}
+
 fn servers() -> std::sync::MutexGuard<'static, Servers> {
     SERVERS.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -260,7 +272,7 @@ pub fn session_identity() -> Option<Identity> {
     let display = display();
     let number = display.strip_prefix(':').unwrap_or(&display);
     let number = number.split('.').next().unwrap_or_default();
-    let identity = file_identity(&PathBuf::from(SOCKET_DIR).join(format!("X{number}")))?;
+    let identity = file_identity(&socket_dir().join(format!("X{number}")))?;
     Some((display, identity))
 }
 
@@ -278,7 +290,7 @@ pub async fn count_gamescope_atoms(display: &str) -> usize {
 
 /// Every X server on the box, read off its socket: how many gamescope starts and which numbers they get vary.
 fn display_candidates() -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(SOCKET_DIR) else {
+    let Ok(entries) = std::fs::read_dir(socket_dir()) else {
         return FALLBACK.iter().map(|d| (*d).to_owned()).collect();
     };
     let mut names: Vec<String> = entries

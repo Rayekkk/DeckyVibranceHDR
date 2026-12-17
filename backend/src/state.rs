@@ -156,7 +156,7 @@ pub struct PanelKey {
 }
 
 impl PluginState {
-    fn new() -> Self {
+    pub fn new() -> Self {
         PluginState {
             public: match json!({
                 "ready": false,

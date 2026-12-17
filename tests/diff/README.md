@@ -24,7 +24,7 @@ so that both backends finish settling and putting the properties back after star
 - `noxprop`: no `xprop` on the PATH.
 
 `checked_at` (the time of the update check) and the name of a `.corrupt-*` copy are left out. Sleep and wake, docking
-and gamescope restarts are covered by the Rust tests and on the device.
+and gamescope restarts are covered by the Rust tests (`backend/src/control/scenarios.rs`) and on the device.
 
 Differences that are not a fault:
 

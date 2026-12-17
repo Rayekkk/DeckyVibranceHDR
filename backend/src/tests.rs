@@ -24,10 +24,10 @@ fn encoding(name: &str) -> Encoding {
 }
 
 /// A folder of its own for each test, removed afterwards.
-struct Scratch(PathBuf);
+pub struct Scratch(pub PathBuf);
 
 impl Scratch {
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("vibrance-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -223,7 +223,7 @@ fn a_lut_file_is_published_whole_and_not_rebuilt() {
 /// `lutfile::DISABLED` is the whole process's, and the life test ends with it set.
 static BUILDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn builds() -> std::sync::MutexGuard<'static, ()> {
+pub fn builds() -> std::sync::MutexGuard<'static, ()> {
     let guard = BUILDS.lock().unwrap_or_else(|e| e.into_inner());
     lutfile::DISABLED.store(false, std::sync::atomic::Ordering::SeqCst);
     guard
