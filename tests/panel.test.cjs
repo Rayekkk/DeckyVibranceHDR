@@ -224,7 +224,7 @@ test('a refused change says why under its control until that control is used aga
 });
 
 test('a slow write says the backend is busy and keeps reads back; settings notices show after', async () => {
-  const failure = 'could not load settings: [Errno 13] Permission denied';
+  const failure = 'could not load settings: Permission denied: settings.json';
   const h = await open({ ready: false, reason: failure, settings_error: failure, settings_loaded: false });
   let tree = h.render();
   assert.deepEqual(aboutSections(tree), ['about']);

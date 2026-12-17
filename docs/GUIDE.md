@@ -136,7 +136,7 @@ the official store stay installed, but get no update offers while it is selected
 | Settings reset, or settings back at defaults after an update or crash | The old file was not valid settings. It is kept next to the new one as `settings.json.corrupt-<time>` in `~/homebrew/settings/DeckyVibranceHDR/`. |
 | Settings not saved | Check the reported storage/permission error. The current selection may still be active, but it has not been confirmed saved. |
 | Could not apply the setting | Read the SDR, SDR look or HDR error. Allow recovery to retry, then check the applied status. |
-| SDR steps above 100% are much stronger or weaker than expected | Your device may use a gamescope display script with its own colour data (see Requirements). Please report the device and its panel so the mapping can be checked. |
+| SDR steps above 100% are much stronger or weaker than expected | Your device may use a gamescope display script with its own colour data (see [Supported screens](#supported-screens)). Please report the device and its panel so the mapping can be checked. |
 | Conflict or colours keep changing | Avoid overlapping colour controls such as vibrantDeck. Another tool can overwrite SDR settings or an SDR/HDR colour table; keep one tool controlling the same effect. |
 | The HDR section is missing | Check whether the built-in panel advertises HDR/PQ. This is expected on the standard Legion Go S LCD. |
 | HDR changes do not affect a game | Confirm the game is actually running in HDR and check Last applied. The plugin does not enable a game's HDR mode. |
@@ -183,11 +183,17 @@ I tested version 1.4.0 on these consoles:
 | **Legion Go S** | Standard-gamut LCD without HDR, so the HDR section is hidden |
 
 That covers SDR and HDR saturation in games, settings for one game, docking, Decky restarts, sleep and wake, and
-Desktop Mode and back. A user [reported](https://github.com/Rayekkk/DeckyVibranceHDR/issues/1)
+Desktop Mode and back.
+
+Version 2.0.0 was tested on the Legion Go 2 only, with SteamOS 3.9.8 and Decky 4.0.0: the update from 1.4.0, both
+sliders, a game running in HDR with its own settings, stopping the plugin during a change, a Decky restart and crash,
+and sleep and wake. Docking was only simulated, by changing the gamescope property that reports an external display.
+
+A user [reported](https://github.com/Rayekkk/DeckyVibranceHDR/issues/1)
 that SDR and HDR work on the Ally X20 too. Other devices have not been tested, and the colours were not measured with a
 colorimeter.
 
-The backend's automated tests run on Linux and Windows for every change, and the panel has its own tests. They
+The backend's automated tests run on Linux for every change, and the panel has its own tests. They
 simulate gamescope and the filesystem, so they do not replace a check on a real console. Since 2.0.0 the backend is a
 native program; its answers, the gamescope properties it sets and the files it writes (every colour table byte for
 byte) were compared with those of 1.4.0, the last version in Python, on the same inputs.
@@ -290,7 +296,7 @@ ordering) and the build and check scripts. `main.py`, `rollup.config.js` and a f
 | `backend/src/lutfile.rs` | Writing LUTs atomically, and `settings.json` (keys the plugin does not know survive a save) |
 | `src/index.tsx` | The panel, its About row and page |
 
-GitHub Actions runs the backend tests on Linux and Windows, then the
+GitHub Actions runs the backend tests on Linux, then the
 type check, dependency audit, panel tests, build and package with Node.js 24. On a tag build the package fails unless the tag, `plugin.json`,
 `package.json`, the lockfile and the newest CHANGELOG release agree. It uploads the
 ZIP as a build artifact; on a tag it also makes a draft release.

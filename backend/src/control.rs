@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -1392,6 +1392,14 @@ pub async fn main() {
     track(Box::pin(start_when_ready(true)));
 }
 
+/// Why the settings could not be read: the file's name, never its folder, which holds the user name.
+fn load_failure(e: &dk::Error, path: &Path) -> String {
+    match (e.errno(), path.file_name()) {
+        (Some(_), Some(name)) => format!("{}: {}", e.shown(), name.to_string_lossy()),
+        _ => e.shown(), // an UnsafePath names its file itself
+    }
+}
+
 /// Read the settings file until it loads; false when unloading first.
 async fn load_settings() -> bool {
     let mut logged = None;
@@ -1405,7 +1413,7 @@ async fn load_settings() -> bool {
                 }
                 return !st().unloading;
             }
-            Err(e) => e.message().to_owned(),
+            Err(e) => load_failure(&e, &settings_path()),
         };
         let message = format!("could not load settings: {failure}");
         {
@@ -1637,6 +1645,16 @@ mod tests {
         assert_eq!(setting("sdr_saturation", saved), json!(3.0));
         assert_eq!(setting("hdr_saturation", saved), json!(1.0));
         assert_eq!(setting("sdr_saturation", &Map::new()), json!(1.0));
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_named_without_its_folder() {
+        let path = Path::new("/home/someone/settings/settings.json");
+        let denied = dk::Error::os(Some(13), "");
+        assert_eq!(
+            load_failure(&denied, path),
+            "Permission denied: settings.json"
+        );
     }
 
     #[test]
