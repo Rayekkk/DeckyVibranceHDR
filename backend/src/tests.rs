@@ -443,6 +443,8 @@ fn the_screen_is_given_back_on_unload() {
 fn stopped_during<A, B>(
     name: &str,
     slow: &str,
+    delay_s: &str,
+    sleep_before: bool,
     before: impl FnOnce() -> A,
     change: impl FnOnce() -> B,
 ) -> Option<(serde_json::Value, serde_json::Value)>
@@ -467,16 +469,18 @@ where
     let _builds = builds();
     let dir = Scratch::new(name);
     std::fs::create_dir_all(dir.0.join("settings")).unwrap();
-    let wrapper = r#"#!/bin/sh
-here=$(dirname "$0")
-"$here/fake" "$@" || exit
-if [ -f "$here/slow" ]; then
-    case "$*" in *"$(cat "$here/slow")"*) touch "$here/hit"; sleep 2 ;; esac
-fi
-"#;
+    let wrapper = if sleep_before {
+        format!(
+            "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ -f \"$here/slow\" ]; then\n    case \"$*\" in *\"$(cat \"$here/slow\")\"*) touch \"$here/hit\"; sleep {delay_s} ;; esac\nfi\n\"$here/fake\" \"$@\"\n"
+        )
+    } else {
+        format!(
+            "#!/bin/sh\nhere=$(dirname \"$0\")\n\"$here/fake\" \"$@\" || exit\nif [ -f \"$here/slow\" ]; then\n    case \"$*\" in *\"$(cat \"$here/slow\")\"*) touch \"$here/hit\"; sleep {delay_s} ;; esac\nfi\n"
+        )
+    };
     for (file, text) in [
         ("fake", include_str!("../../tests/diff/x11/xprop")),
-        ("xprop", wrapper),
+        ("xprop", wrapper.as_str()),
     ] {
         std::fs::write(dir.0.join(file), text).unwrap();
         let mode = std::fs::Permissions::from_mode(0o755);
@@ -493,11 +497,11 @@ fi
         .unwrap();
     tokio::task::LocalSet::new().block_on(&runtime, async {
         let until = async |what: &str, done: &dyn Fn() -> bool| {
-            for _ in 0..200 {
+            for _ in 0..1000 {
                 if done() {
                     return;
                 }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
             panic!("timed out: {what}");
         };
@@ -509,7 +513,11 @@ fi
         until("the slow xprop", &|| dir.0.join("hit").exists()).await;
         std::fs::remove_file(dir.0.join("slow")).unwrap();
         control::unload().await;
-        change.abort(); // the process ends here
+        if sleep_before {
+            let _ = change.await;
+        } else {
+            change.abort(); // the process ends here
+        }
     });
     let json = |path: &str| serde_json::from_slice(&std::fs::read(dir.0.join(path)).unwrap());
     Some((
@@ -538,6 +546,8 @@ fn a_stop_during_the_first_look_gives_the_old_look_back() {
     let stopped = stopped_during(
         "stop-look",
         "-set GAMESCOPE_COLOR_LOOK_PQ",
+        "2",
+        false,
         async || {},
         async || {
             let (on, value) = (json!(true), json!(1.3));
@@ -558,6 +568,8 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
     let stopped = stopped_during(
         "stop-game",
         "-root GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS",
+        "2",
+        false,
         async || {
             let (on, off) = (json!(true), json!(false));
             let value = json!(2.0);
@@ -576,5 +588,30 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
         assert_eq!(saved["sdr_enabled"], true, "{saved}");
         assert_eq!(saved["sdr_saturation"], 2.0, "{saved}");
         assert_eq!(saved["games"]["42"]["sdr_enabled"], false, "{saved}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stop_during_an_in_flight_sdr_rpc_waits_and_restores_the_atom() {
+    use crate::control;
+    use serde_json::json;
+
+    // 0.15s delay BEFORE fake xprop writes the atom fits inside UNLOAD_XPROP_TIMEOUT_MS (250ms),
+    // so unload() must wait for MUTATION and restore the atom after the in-flight RPC finishes;
+    // without waiting, the delayed write would land after restore and leave saturation set.
+    let stopped = stopped_during(
+        "stop-sdr-rpc",
+        "-set GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS",
+        "0.15",
+        true,
+        async || {},
+        async || {
+            let (on, value) = (json!(true), json!(2.0));
+            control::set_sdr_enabled(&on, Some(&value)).await.unwrap();
+        },
+    );
+    if let Some((x11, _)) = stopped {
+        assert_eq!(x11[":0"], theirs());
     }
 }

@@ -1601,6 +1601,12 @@ pub async fn unload() {
         task.abort();
     }
     tokio::task::yield_now().await;
+    // Wait briefly for any in-flight RPC holding MUTATION so its xprop write cannot land after unload's restore.
+    let _guard = tokio::time::timeout(
+        Duration::from_millis(UNLOAD_XPROP_TIMEOUT_MS),
+        MUTATION.lock(),
+    )
+    .await;
     persist();
     effects::release_sdr().await;
     effects::release_look(Look::Hdr).await;
