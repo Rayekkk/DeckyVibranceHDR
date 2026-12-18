@@ -248,6 +248,18 @@ fn all_four_tables_are_remembered() {
     assert_eq!(write_all(), write_all(), "a table was built again");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_is_known_by_its_time_to_the_nanosecond() {
+    let dir = Scratch::new("identity");
+    let path = dir.0.join("file");
+    let time = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 123_456_789);
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_modified(time).unwrap();
+    let [.., modified, _changed] = x11::file_identity(&path).unwrap();
+    assert_eq!(modified, 1_700_000_000_123_456_789);
+}
+
 /// `lutfile::DISABLED` is the whole process's, and the life test ends with it set.
 static BUILDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

@@ -10,7 +10,8 @@ use proptest::prelude::*;
 use proptest::sample::{Index, select};
 
 use crate::lut::D65;
-use crate::{edid, x11};
+use crate::tests::Scratch;
+use crate::{edid, panel, x11};
 
 fn config() -> ProptestConfig {
     ProptestConfig {
@@ -245,6 +246,21 @@ proptest! {
     }
 }
 
+#[test]
+fn the_largest_edid_is_read_whole_and_a_longer_file_is_not_trusted() {
+    let dir = Scratch::new("edid-size");
+    let path = dir.0.join("edid");
+    let read = |content: &[u8]| {
+        std::fs::write(&path, content).unwrap();
+        panel::read_edid(&path.to_string_lossy()).unwrap()
+    };
+    let mut blob = whole(vec![], &vec![vec![]; 255]);
+    assert!(read(&blob) == blob, "cut or changed");
+    assert!(edid::valid(Some(&blob)));
+    blob.push(0);
+    assert!(refused(&read(&blob)));
+}
+
 // ---- xprop ----
 
 fn line(kind: &str, value: &str) -> String {
@@ -316,6 +332,17 @@ proptest! {
         let text = String::from_utf8(printed(&path, true)).unwrap();
         let expected = usable(&String::from_utf8_lossy(&path));
         prop_assert_eq!(x11::parse_string_atom(&line("STRING", &text)), expected, "{}", text);
+    }
+
+    #[test]
+    fn an_octal_number_past_a_byte_is_kept_as_written(
+        before in "[a-z]{0,6}",
+        number in 0o400..=0o777u32,
+        after in "[a-z]{0,6}",
+    ) {
+        let path = format!("{before}\\{number:o}{after}");
+        let atom = line("UTF8_STRING", &format!("\"{path}\""));
+        prop_assert_eq!(x11::parse_string_atom(&atom), Some(path));
     }
 
     #[test]

@@ -382,6 +382,11 @@ fn gamescope_gone_for_a_moment_keeps_what_was_there_before_the_plugin() {
         start().await;
         sdr_on(2.0).await;
         hdr_on(1.3).await;
+        let held = life.x11(|servers| std::mem::replace(&mut servers[":0"], json!({})));
+        watch_tick().await;
+        assert!(shown("sdr_error").contains("could not reach gamescope"));
+        assert_eq!(life.atom(SDR), Value::Null, "nothing to write to");
+        life.server(":0", held);
         away(&life, None).await;
         both_off().await;
         life.untouched();
@@ -448,6 +453,10 @@ fn another_panel_behind_the_same_path_is_noticed() {
         check_panel().await;
         assert_eq!(life.atom(SDR), float(1.0));
         assert!(st().b("hdr_supported"));
+        // straight from one known panel to another
+        std::fs::write(life.path("edid"), edid_bytes(WIDE)).unwrap();
+        check_panel().await;
+        assert_eq!(life.atom(SDR), float(2.0));
     });
 }
 
@@ -476,6 +485,12 @@ fn without_gamescopes_path_the_kernels_built_in_panel_counts() {
         sdr_on(1.5).await;
         assert_eq!(life.atom(SDR), float(0.5));
         assert!(st().b("hdr_supported"));
+        let read = async || panel::probe_panel(None).await.2;
+        assert_eq!(read().await, Some(vec![]), "read again until it is there");
+        std::fs::write(&path, edid_bytes(STANDARD)).unwrap();
+        check_panel().await;
+        assert!(st().b("hdr_supported"), "no PQ there does not rule HDR out");
+        assert_eq!(read().await, None, "a whole one is read once");
     });
 }
 
@@ -734,9 +749,26 @@ fn a_failed_save_is_shown_and_tried_again() {
 #[test]
 fn the_right_x_server_is_found() {
     let life = Life::new("servers", WIDE);
-    std::fs::write(life.path("sockets/X1"), "").unwrap();
+    // three servers, and names that are not a server's
+    for name in ["X1", "X12", "X", "Y1", "X1.lock"] {
+        std::fs::write(life.path("sockets").join(name), "").unwrap();
+    }
     life.run(async {
+        life.server(":0", json!({}));
+        life.server(":12", life.gamescope(0.4));
+        let (found, scan) = x11::pick_display().await;
+        assert_eq!(found.as_deref(), Some(":12"));
+        assert_eq!(
+            scan,
+            ":0: 0 gamescope atoms; :1: 0 gamescope atoms; :12: 5 gamescope atoms, docking state"
+        );
+        life.server(":12", json!({}));
+
         let pick = async || x11::pick_display().await.0;
+        for display in [":0", ":1"] {
+            life.server(display, life.gamescope(0.4));
+        }
+        assert_eq!(pick().await.as_deref(), Some(":0"), "the first of equals");
         let mut fuller = json!({});
         for n in 0..9 {
             fuller[format!("GAMESCOPE_{n}")] = json!(["CARDINAL", "0"]);
@@ -766,14 +798,35 @@ fn the_right_x_server_is_found() {
 }
 
 #[test]
-fn a_missing_xprop_is_named_while_waiting() {
-    let life = Life::new("no-xprop", WIDE);
-    *x11::PROGRAM.lock().unwrap() = life.text_path("missing");
+fn an_x_server_without_a_socket_file_is_driven_too() {
+    let life = Life::new("no-socket", WIDE);
+    std::fs::remove_file(life.path("sockets/X0")).unwrap();
     life.run(async {
-        main().await;
-        until("the reason", || shown("reason").contains("xprop")).await;
-        assert_eq!(shown("reason"), "xprop is missing; install xorg-xprop");
+        start().await;
+        sdr_on(2.0).await;
+        hdr_on(1.3).await;
+        assert_eq!(life.atom(SDR), float(2.0));
+        assert!(life.look(ATOM_LOOK_PQ).starts_with("hdr-look-"));
+        both_off().await;
+        life.untouched();
     });
+}
+
+#[test]
+fn what_the_plugin_waits_for_is_named() {
+    let life = Life::new("waiting", WIDE);
+    life.server(":0", json!({}));
+    for (program, reason) in [
+        ("missing", "xprop is missing; install xorg-xprop"),
+        ("xprop", "waiting for gamescope to come up"),
+    ] {
+        *x11::PROGRAM.lock().unwrap() = life.text_path(program);
+        life.run(async {
+            main().await;
+            until("the reason", || shown("reason") != "starting up").await;
+            assert_eq!(shown("reason"), reason);
+        });
+    }
 }
 
 #[test]
