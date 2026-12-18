@@ -103,7 +103,7 @@ impl Look {
     }
 }
 
-/// The bookkeeping of one look (state.<x>_look_path, _baseline, _slot, the generation and look_failures).
+/// The bookkeeping of one look (`state.<x>_look_path`, _baseline, _slot, the generation and look_failures).
 #[derive(Default)]
 pub struct LookState {
     pub path: Option<String>,

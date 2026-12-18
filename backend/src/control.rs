@@ -182,13 +182,13 @@ fn setting(key: &str, source: &Map<String, Value>) -> Value {
     clamp(&value, lo, hi).map(Value::from).unwrap_or(default)
 }
 
-/// Steam app ids, also the large ones of non-Steam shortcuts: [1-9][0-9]{0,9}.
+/// Steam app ids, also the large ones of non-Steam shortcuts: `[1-9][0-9]{0,9}`.
 pub fn is_appid(appid: &str) -> bool {
     let b = appid.as_bytes();
     (1..=10).contains(&b.len()) && b[0] != b'0' && b.iter().all(u8::is_ascii_digit)
 }
 
-/// " ".join(name.split())[:100], else "App <id>".
+/// `" ".join(name.split())[:100]`, else `"App <id>"`.
 pub fn game_name(name: &Value, appid: &str) -> String {
     let name = name.as_str().map_or(String::new(), |n| {
         let words: Vec<&str> = n
