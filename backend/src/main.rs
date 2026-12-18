@@ -28,6 +28,8 @@ mod x11;
 #[rustfmt::skip]
 mod golden;
 #[cfg(test)]
+mod outside_tests;
+#[cfg(test)]
 mod tests;
 
 use std::rc::Rc;

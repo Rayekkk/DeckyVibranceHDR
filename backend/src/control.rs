@@ -1637,6 +1637,9 @@ pub async fn uninstall() {
 mod scenarios;
 
 #[cfg(test)]
+mod settings_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;

@@ -162,6 +162,7 @@ fn settings_are_written_as_python_writes_them() {
 
 #[test]
 fn damaged_settings_are_kept_and_named_in_the_notice() {
+    let _builds = builds(); // the saved values are the whole process's
     let dir = Scratch::new("recover");
     let path = dir.0.join("settings.json");
     assert_eq!(lutfile::load_settings(&path).unwrap(), "");
