@@ -85,7 +85,7 @@ const POLL_BUSY_MS = 1000;
 const POLL_IDLE_MS = 3000;
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-// A damaged file brought back from its last good copy is no reset (vibrance_settings.load words both).
+// A damaged file brought back from its last good copy is no reset (lutfile::load_settings words both).
 const noticeLabel = (notice: string) => notice.includes("last good copy") ? "Settings restored" : "Settings reset";
 // A slow write is a backend still at work, not one that is unreachable.
 const connectionLabel = (message: string) =>
@@ -345,7 +345,7 @@ const Content: FC = () => {
                   state.sdr_generating
                     ? "Preparing the colors…"
                     // Only a standard-gamut panel past the atom's range has a look,
-                    // and there the slider is twice the look (test_controls SdrLookSplit).
+                    // and there the slider is twice the look (effects::SDR_LOOK_PER_UNIT).
                     : state.sdr_look_saturation !== null
                       ? `Last applied: ${pct(2 * state.sdr_look_saturation)}`
                       : undefined

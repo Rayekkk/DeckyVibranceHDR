@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 # Copyright (c) 2026 Rayek
 
 """A stand-in for xprop on gamescope's X servers: the backend comparison and the Rust tests run the plugin against it.
@@ -8,8 +9,8 @@
     xprop -root NAME...                             those atoms ("NAME:  not found." for a missing one)
     xprop -root -f NAME 32c|8u -set NAME VALUE      sets one (CARDINAL or UTF8_STRING)
 
-The X servers are a JSON file, which writes keep up to date: $FAKE_X11, else ~/.fake-x11.json when there is one, else
-x11.json beside this program:
+The X servers are a JSON file, which writes keep up to date: ~/.fake-x11.json when there is one, else x11.json
+beside this program:
 {":0": {"NAME": ["CARDINAL", "1065353216"], "PATH": ["UTF8_STRING", "\\"/a.cube\\""]}}, values as xprop prints them.
 A display missing from it cannot be opened (exit 1, as xprop); one set to "hang" never answers. Every write is logged
 to $DRL_DIFF_PROGRAMS (one JSON list a line), as diff.py's stand-ins log their runs; reads are not, since the plugin's
@@ -23,8 +24,8 @@ import sys
 import time
 
 HOME_STATE = os.path.join(os.path.expanduser("~"), ".fake-x11.json")
-STATE = (os.environ.get("FAKE_X11") or (HOME_STATE if os.path.isfile(HOME_STATE) else None)
-         or os.path.join(os.path.dirname(os.path.abspath(__file__)), "x11.json"))
+STATE = (HOME_STATE if os.path.isfile(HOME_STATE)
+         else os.path.join(os.path.dirname(os.path.abspath(__file__)), "x11.json"))
 
 
 def quoted(text):

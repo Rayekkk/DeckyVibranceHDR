@@ -20,7 +20,6 @@ artifacts/
 # Plugin runtime
 settings.json
 !tests/diff/**/settings.json
-tests/_settings/
 *.log
 
 # Editors

@@ -170,19 +170,19 @@ pub fn sdr_foreign(live: Option<f64>, ours: &[f64]) -> bool {
     live.is_some_and(|live| ours.iter().all(|v| (live - v).abs() > 0.001))
 }
 
-pub async fn release_sdr() -> bool {
+pub async fn release_sdr() {
     let held = {
         let s = st();
         s.b("sdr_applied") || s.last_sdr_attempted.is_some()
     };
     if held && !can_restore_session() {
         set_error("sdr", "waiting for gamescope before restoring SDR");
-        return false;
+        return;
     }
-    let look_ok = release_look(Look::Sdr).await;
+    release_look(Look::Sdr).await;
     if !held {
         set_error("sdr", "");
-        return look_ok;
+        return;
     }
     let live = x11::read_float_atom(ATOM_SDR_WIDENESS).await;
     let ours = sdr_ours(&[]);
@@ -192,12 +192,12 @@ pub async fn release_sdr() -> bool {
         s.last_sdr_attempted = None;
         s.set("sdr_applied", false);
         s.set_error("sdr", "");
-        return look_ok;
+        return;
     }
     let target = st().sdr_baseline.unwrap_or(SDR_UNSET);
     if !x11::write_float_atom(ATOM_SDR_WIDENESS, target).await {
         set_error("sdr", "could not restore the previous gamescope SDR value");
-        return false;
+        return;
     }
     {
         let mut s = st();
@@ -207,11 +207,10 @@ pub async fn release_sdr() -> bool {
         s.set_error("sdr", "");
     }
     info!("{LOG} SDR released, restored {target:.3}");
-    look_ok
 }
 
 /// Give a look atom back to whatever held it before us (an empty path clears gamescope's look).
-pub async fn release_look(look: Look) -> bool {
+pub async fn release_look(look: Look) {
     let spec = look.spec();
     let owned = st().look(look).path.clone();
     if let Some(owned) = owned {
@@ -223,7 +222,7 @@ pub async fn release_look(look: Look) -> bool {
                     spec.label
                 ),
             );
-            return false;
+            return;
         }
         let live = x11::read_string_atom(spec.atom).await;
         if let Some(live) =
@@ -237,7 +236,7 @@ pub async fn release_look(look: Look) -> bool {
                     spec.error,
                     &format!("could not restore the previous {} look", spec.label),
                 );
-                return false;
+                return;
             }
             st().look(look).baseline = (!target.is_empty()).then_some(target);
             info!("{LOG} {} look restored", spec.label);
@@ -249,7 +248,6 @@ pub async fn release_look(look: Look) -> bool {
     s.set(spec.applied, false);
     s.look(look).failures = 0;
     s.set_error(spec.error, "");
-    true
 }
 
 /// Before the first build: a LUT of ours still in the atom is ours again; anything else is the look to restore.

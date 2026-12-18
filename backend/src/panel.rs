@@ -115,7 +115,7 @@ pub fn panel_is_wide_gamut(blob: Option<&[u8]>) -> Option<bool> {
 /// slow xprop is no verdict on the session).
 pub async fn monitor_probe() -> Option<(usize, Option<Probe>)> {
     let out = x11::read_root_properties(&x11::display()).await?;
-    let count = out.lines().filter(|l| l.starts_with("GAMESCOPE")).count();
+    let count = x11::gamescope_lines(&out);
     if count == 0 {
         return Some((0, None));
     }

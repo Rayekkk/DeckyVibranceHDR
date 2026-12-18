@@ -280,7 +280,7 @@ pub async fn read_root_properties(display: &str) -> Option<String> {
     xprop(&[], Some(display)).await
 }
 
-fn gamescope_lines(out: &str) -> usize {
+pub fn gamescope_lines(out: &str) -> usize {
     out.lines().filter(|l| l.starts_with("GAMESCOPE")).count()
 }
 

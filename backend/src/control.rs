@@ -1190,14 +1190,10 @@ fn schedule_reassert() {
 }
 
 /// Follow the display if it changes underneath us.
-async fn refresh_panel(probe: Option<panel::Probe>) {
+async fn refresh_panel(probe: panel::Probe) {
     if st().unloading {
         return;
     }
-    let probe = match probe {
-        Some(p) => p,
-        None => panel::probe_panel(None).await,
-    };
     let _guard = MUTATION.lock().await;
     if st().unloading {
         return;
@@ -1277,7 +1273,7 @@ async fn panel_tick() -> bool {
         start_when_ready(false).await;
         return false;
     }
-    let Some((_, probe)) = result else {
+    let Some((_, Some(probe))) = result else {
         return false;
     };
     refresh_panel(probe).await;
@@ -1628,11 +1624,9 @@ pub async fn unload() {
     info!("{LOG} unloaded");
 }
 
-/// Controller._uninstall: the generated LUTs live outside the plugin folder the loader deletes.
+/// Controller._uninstall, with the plugin already stopped (`unload`): the generated LUTs live outside the plugin folder
+/// the loader deletes.
 pub async fn uninstall() {
-    if !st().unloading {
-        unload().await;
-    }
     // A LUT build still finishing on its thread could recreate a file behind the cleanup.
     lutfile::wait_for_writer();
     lutfile::remove_all(&PathBuf::from(effects::runtime_dir()));

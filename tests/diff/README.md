@@ -12,8 +12,8 @@ python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /t
 
 gamescope is `x11/xprop`, a stand-in that keeps the root properties of `:0` and `:1` in `~/.fake-x11.json` (from the
 case's home) and logs each write. `sockets/` stands in for `/tmp/.X11-unix`, and `drm-oled/` (wide gamut, PQ) and
-`drm-lcd/` (standard gamut, no HDR) for the kernel's panel EDID in `/sys/class/drm`. Each case waits about 20 s first,
-so that both backends finish settling and putting the properties back after start.
+`drm-lcd/` (standard gamut, no HDR) for the kernel's panel EDID in `/sys/class/drm`. `main`, `standard` and
+`external` wait about 20 s first, so that both backends finish settling and putting the properties back after start.
 
 - `main`: every method, default and extra arguments, wrong types, refusals, SDR and HDR slider steps with their colour
   tables, a game with its own settings, the game changing, forgetting it, reset, update checks, then unload.
