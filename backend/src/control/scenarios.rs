@@ -145,6 +145,16 @@ impl Life {
         path.rsplit('/').next().unwrap_or_default().to_owned()
     }
 
+    /// The HDR table of ours that is not on the screen, as an earlier write left it.
+    fn other_table(&self) -> String {
+        let other = match self.look(ATOM_LOOK_PQ).as_str() {
+            "hdr-look-0.cube" => "settings/hdr-look-1.cube",
+            _ => "settings/hdr-look-0.cube",
+        };
+        std::fs::write(self.path(other), "old").unwrap();
+        self.text_path(other)
+    }
+
     /// Writes to the atoms whose names start so fail, as when gamescope does not take them.
     fn fail_writes(&self, atom: Option<&str>) {
         match atom {
@@ -227,6 +237,19 @@ async fn check_panel() {
     panel_tick().await;
     stop_reassert();
     settle().await;
+}
+
+/// gamescope gone for a moment, then the same session again, with this HDR look if one is given.
+async fn away(life: &Life, look: Option<&str>) {
+    let mut held = life.x11(|servers| std::mem::replace(&mut servers[":0"], json!({})));
+    if let Some(look) = look {
+        held[ATOM_LOOK_PQ] = text(look);
+    }
+    tokio::join!(check_panel(), async {
+        until("disconnected", || !st().b("ready")).await;
+        life.server(":0", held);
+    });
+    assert!(st().b("ready"));
 }
 
 async fn dock(life: &Life, docked: bool) {
@@ -359,12 +382,7 @@ fn gamescope_gone_for_a_moment_keeps_what_was_there_before_the_plugin() {
         start().await;
         sdr_on(2.0).await;
         hdr_on(1.3).await;
-        let held = life.x11(|servers| std::mem::replace(&mut servers[":0"], json!({})));
-        tokio::join!(check_panel(), async {
-            until("disconnected", || !st().b("ready")).await;
-            life.server(":0", held);
-        });
-        assert!(st().b("ready"));
+        away(&life, None).await;
         both_off().await;
         life.untouched();
     });
@@ -755,6 +773,262 @@ fn a_missing_xprop_is_named_while_waiting() {
         main().await;
         until("the reason", || shown("reason").contains("xprop")).await;
         assert_eq!(shown("reason"), "xprop is missing; install xorg-xprop");
+    });
+}
+
+#[test]
+fn nothing_is_put_back_while_unloading_disconnected_docked_or_off() {
+    let life = Life::new("not-now", WIDE);
+    life.run(async {
+        start().await;
+        sdr_on(2.0).await;
+        hdr_on(1.3).await;
+        let ours = life.look(ATOM_LOOK_PQ);
+        life.set(SDR, float(0.7));
+        life.set(ATOM_LOOK_PQ, text(""));
+        let switch = |why: &str, on: bool| {
+            let mut s = st();
+            match why {
+                "unloading" => s.unloading = on,
+                "disconnected" => s.disconnected = on,
+                _ => s.set("external_display", on),
+            }
+        };
+        for why in ["unloading", "disconnected", "docked"] {
+            switch(why, true);
+            effects::apply_sdr().await;
+            effects::reassert().await;
+            assert_eq!(life.atom(SDR), float(0.7), "{why}");
+            assert_eq!(life.look(ATOM_LOOK_PQ), "", "{why}");
+            switch(why, false);
+        }
+        st().set("sdr_enabled", false);
+        effects::apply_sdr().await;
+        assert_eq!(life.atom(SDR), float(0.7), "off");
+        st().set("sdr_enabled", true);
+        effects::reassert().await;
+        assert_eq!(life.atom(SDR), float(2.0));
+        assert_eq!(life.look(ATOM_LOOK_PQ), ours);
+    });
+}
+
+#[test]
+fn a_write_that_arrived_though_it_failed_is_taken_back() {
+    let life = Life::new("arrived", WIDE);
+    life.run(async {
+        start().await;
+        // as when xprop is stopped for taking too long just after its write
+        life.fail_writes(Some(SDR));
+        sdr_on(2.0).await;
+        assert!(!st().b("sdr_applied"));
+        life.set(SDR, float(2.0));
+        life.fail_writes(None);
+        hdr_on(1.3).await;
+        life.set(ATOM_LOOK_PQ, text(&life.other_table()));
+        both_off().await;
+        life.untouched();
+    });
+}
+
+#[test]
+fn a_look_somebody_else_put_up_stays_when_hdr_goes_off() {
+    let life = Life::new("newer", WIDE);
+    life.run(async {
+        start().await;
+        hdr_on(1.3).await;
+        life.set(ATOM_LOOK_PQ, text("/newer.cube"));
+        both_off().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "newer.cube");
+    });
+}
+
+#[test]
+fn the_look_to_restore_is_remembered_when_the_atom_cannot_be_read() {
+    let life = Life::new("remembered", WIDE);
+    life.run(async {
+        start().await;
+        hdr_on(1.3).await;
+        both_off().await;
+        life.untouched();
+        life.set(ATOM_LOOK_PQ, text("")); // reads as a failed read does
+        hdr_on(1.3).await;
+        both_off().await;
+        life.untouched();
+    });
+}
+
+#[test]
+fn a_table_of_ours_on_screen_is_not_written_over() {
+    let life = Life::new("late", WIDE);
+    life.run(async {
+        start().await;
+        // an older instance of the plugin, still stopping, wrote it after this one had looked
+        let late = life.text_path("settings/hdr-look-1.cube");
+        std::fs::write(&late, "late").unwrap();
+        life.set(ATOM_LOOK_PQ, text(&late));
+        hdr_on(1.3).await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "hdr-look-0.cube");
+        assert_eq!(std::fs::read_to_string(&late).unwrap(), "late");
+        both_off().await;
+        life.untouched();
+    });
+}
+
+#[test]
+fn a_look_switched_off_or_without_its_file_is_not_put_back() {
+    let life = Life::new("not-back", WIDE);
+    life.run(async {
+        start().await;
+        hdr_on(1.3).await;
+        let ours = life.look(ATOM_LOOK_PQ);
+        life.fail_writes(Some(ATOM_LOOK_PQ));
+        both_off().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), ours);
+        let error = "could not restore the previous HDR look";
+        assert_eq!(shown("hdr_error"), error);
+        life.set(ATOM_LOOK_PQ, text(""));
+        life.fail_writes(None);
+        effects::reassert_looks_if_dropped().await;
+        effects::reassert().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "", "off");
+
+        hdr_on(1.3).await;
+        let ours = life.look(ATOM_LOOK_PQ);
+        std::fs::remove_file(life.path("settings").join(ours)).unwrap();
+        life.set(ATOM_LOOK_PQ, text("/newer.cube"));
+        effects::reassert_looks_if_dropped().await;
+        effects::reassert().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "newer.cube", "no file");
+    });
+}
+
+#[test]
+fn a_look_that_could_not_go_at_100_percent_goes_at_the_next_check() {
+    let life = Life::new("neutral", WIDE);
+    life.run(async {
+        start().await;
+        hdr_on(1.3).await;
+        let ours = life.look(ATOM_LOOK_PQ);
+        life.fail_writes(Some(ATOM_LOOK_PQ));
+        set_hdr_saturation(&json!(1.0)).await.unwrap();
+        settle().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), ours);
+        life.fail_writes(None);
+        effects::reassert_looks_if_dropped().await;
+        life.untouched();
+        assert_eq!(shown("hdr_error"), "");
+    });
+}
+
+#[test]
+fn a_look_error_stays_until_the_look_asked_for_is_up() {
+    let life = Life::new("look-error", WIDE);
+    life.run(async {
+        start().await;
+        hdr_on(1.3).await;
+        let old = life.look(ATOM_LOOK_PQ);
+        life.fail_writes(Some(ATOM_LOOK_PQ));
+        set_hdr_saturation(&json!(1.4)).await.unwrap();
+        settle().await;
+        let error = "could not write the HDR LUT to gamescope";
+        assert_eq!(shown("hdr_error"), error);
+        life.set(ATOM_LOOK_PQ, text(""));
+        life.fail_writes(None);
+        effects::reassert().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), old);
+        assert_eq!(shown("hdr_error"), error, "130% is up, not 140%");
+        slow_ticks(1).await;
+        assert_eq!(st().f("hdr_applied_saturation"), 1.4);
+        assert_eq!(shown("hdr_error"), "");
+
+        life.fail_writes(Some(ATOM_LOOK_PQ));
+        effects::reassert().await;
+        let error = "could not reapply the HDR LUT to gamescope";
+        assert_eq!(shown("hdr_error"), error);
+        life.fail_writes(None);
+        effects::reassert().await;
+        assert_eq!(shown("hdr_error"), "", "140% is up");
+    });
+}
+
+#[test]
+fn a_look_refused_twice_waits_for_the_slow_check() {
+    let life = Life::new("refused-look", WIDE);
+    life.run(async {
+        start().await;
+        st().slow_checks = 0;
+        life.fail_writes(Some(ATOM_LOOK_PQ));
+        hdr_on(1.3).await;
+        let error = "could not write the HDR LUT to gamescope";
+        assert_eq!(shown("hdr_error"), error);
+        watch_tick().await; // the one quick retry
+        settle().await;
+        life.fail_writes(None);
+        watch_tick().await;
+        settle().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "theirs.cube");
+        slow_ticks(1).await;
+        assert!(life.look(ATOM_LOOK_PQ).starts_with("hdr-look-"));
+        assert_eq!(shown("hdr_error"), "");
+    });
+}
+
+#[test]
+fn a_reconnect_keeps_our_look_and_learns_a_newer_foreign_one() {
+    let life = Life::new("reconnect", WIDE);
+    life.run(async {
+        start().await;
+        hdr_on(1.3).await;
+        let ours = life.look(ATOM_LOOK_PQ);
+        away(&life, None).await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), ours, "not built again");
+        // our other file, of unknown content: the right table goes to the file not on screen
+        away(&life, Some(&life.other_table())).await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), ours);
+        assert_eq!(st().f("hdr_applied_saturation"), 1.3);
+
+        away(&life, Some("/newer.cube")).await;
+        assert!(life.look(ATOM_LOOK_PQ).starts_with("hdr-look-"));
+        both_off().await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "newer.cube");
+        away(&life, Some("/newest.cube")).await;
+        assert_eq!(life.look(ATOM_LOOK_PQ), "newest.cube", "HDR is off");
+    });
+}
+
+#[test]
+fn the_log_keeps_each_looks_build_error_apart_until_it_ends() {
+    let life = Life::new("build-log", WIDE);
+    let build = async |look: Look| {
+        let spec = look.spec();
+        effects::write_look(1.3, 0, spec.encoding, spec.prefix, D65, || false).await
+    };
+    // the errors already in the log, which are not logged again
+    let logged = |look: Look| -> Vec<String> {
+        let logged = st().look_errors_logged.clone();
+        let of_look = logged.into_iter().filter(|(p, _)| *p == look.spec().prefix);
+        of_look.map(|(_, error)| error).collect()
+    };
+    life.run(async {
+        effects::set_settings_dir(life.path("edid/not-a-folder"));
+        for look in Look::ALL {
+            assert_eq!(build(look).await, None);
+        }
+        let first = logged(Look::Sdr);
+        assert_eq!(first.len(), 1);
+        assert_eq!(logged(Look::Hdr), first, "the same error of the other look");
+
+        effects::set_settings_dir(life.path("settings"));
+        let table = life.path("settings/sdr-look-0.cube");
+        std::fs::create_dir(&table).unwrap();
+        assert_eq!(build(Look::Sdr).await, None);
+        let second = logged(Look::Sdr);
+        assert_eq!(second.len(), 1);
+        assert_ne!(second, first, "another error is logged too");
+        std::fs::remove_dir(&table).unwrap();
+        assert!(build(Look::Sdr).await.is_some());
+        assert!(logged(Look::Sdr).is_empty(), "over: the next one is new");
+        assert_eq!(logged(Look::Hdr), first);
     });
 }
 
