@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // comes with @decky/ui
+  "ignoreDependencies": ["react"],
+  // deliberate: an unchanged copy from DeckyKit-RS (npm run test:copies); not every plugin uses all its helpers
+  "ignoreIssues": { "tests/frontend_harness.cjs": ["exports"] }
+}
