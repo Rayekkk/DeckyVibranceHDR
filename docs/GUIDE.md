@@ -106,14 +106,16 @@ selection does not keep delaying the one you want.
 on its own. **Backend unavailable** describes a connection problem; **Plugin not ready** shows
 why startup cannot finish. **Could not load settings** keeps controls paused and
 preserves the saved file while it cannot be read; a file that reads but is not
-valid settings is kept as `settings.json.corrupt-<time>` and the plugin starts
-from defaults; **Settings reset** names that file until the plugin next loads. **Settings not saved** means the latest choices could not
+valid settings is kept as `settings.json.corrupt-<time>` and the plugin goes back
+to the last good copy (**Settings restored**), or to defaults when there is none
+(**Settings reset**); the notice names the kept file until the plugin next loads. **Settings not saved** means the latest choices could not
 be written to disk. **Could not apply the setting** reports SDR/HDR display errors
 separately.
 
 Let an operation finish before judging the image. If a request is still waiting
 for Decky, reopening the panel keeps that request's place rather than sending a
-second copy. While the panel is open it asks the backend again every second, so
+second copy. While the panel is open it asks the backend again every second when
+work is running or something is wrong, and every 3 seconds otherwise, so
 a notice clears by itself once the backend answers.
 
 ### About

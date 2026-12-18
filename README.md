@@ -41,7 +41,9 @@ the plugin before it cleans up, so press **Back to defaults** before uninstallin
 | **Device** | A handheld with a built-in screen. Tested on the **Legion Go 2**, **Legion Go S** and **Odin 3** |
 | **System** | SteamOS, or another system with gamescope's Game Mode, such as Armada |
 | **Plugin loader** | [Decky Loader](https://decky.xyz), a current version |
-| **HDR slider** | Shown only when the screen supports HDR. The Legion Go S screen does not |
+| **HDR slider** | Shown unless the plugin finds that the screen does not support HDR. The Legion Go S screen does not |
+
+Version 2.0.0 has been tested only on the Legion Go 2 so far; the Legion Go S and Odin 3 were tested with 1.4.0.
 
 Not checked by me: other devices. A user [reported](https://github.com/Rayekkk/DeckyVibranceHDR/issues/1) that SDR and HDR work on the Ally X20.
 
