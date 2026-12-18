@@ -184,6 +184,13 @@ fn damaged_settings_are_kept_and_named_in_the_notice() {
         "{notice}"
     );
     assert_eq!(lutfile::saved()["sdr_enabled"], true);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        lutfile::load_settings(&path).unwrap(),
+        "",
+        "a missing file comes back from its good copy: nothing was lost"
+    );
+    assert_eq!(lutfile::saved()["sdr_enabled"], true);
     std::fs::remove_file(dir.0.join("settings.json.last-good")).unwrap();
     std::fs::write(&path, "[1]").unwrap();
     let notice = lutfile::load_settings(&path).unwrap();
@@ -201,6 +208,9 @@ fn a_lut_file_is_published_whole_and_not_rebuilt() {
     let dir = Scratch::new("lutfile");
     let path = dir.0.join("hdr-look-1.cube");
     let (_, saturation, _, x, y, sha) = LUTS[4];
+    std::fs::write(&path, "").unwrap();
+    let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    std::fs::set_permissions(&path, private).unwrap();
     assert!(lutfile::write(&path, saturation, Encoding::Pq, (x, y), &|| false).unwrap());
     let written = std::fs::read(&path).unwrap();
     assert_eq!(sha256(&written), sha);
@@ -221,6 +231,23 @@ fn a_lut_file_is_published_whole_and_not_rebuilt() {
     assert_eq!(leftovers, 0);
 }
 
+/// Both looks switch between two files, so going back to any of the four must not cost a build.
+#[cfg(unix)]
+#[test]
+fn all_four_tables_are_remembered() {
+    let _builds = builds();
+    let dir = Scratch::new("lut-four");
+    let paths = ["hdr-look-0", "hdr-look-1", "sdr-look-0", "sdr-look-1"]
+        .map(|name| dir.0.join(format!("{name}.cube")));
+    let write_all = || {
+        paths.each_ref().map(|path| {
+            assert!(lutfile::write(path, 1.2, Encoding::Pq, lut::D65, &|| false).unwrap());
+            x11::file_identity(path).unwrap()
+        })
+    };
+    assert_eq!(write_all(), write_all(), "a table was built again");
+}
+
 /// `lutfile::DISABLED` is the whole process's, and the life test ends with it set.
 static BUILDS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -238,6 +265,82 @@ fn names(folder: &std::path::Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+#[test]
+fn a_table_stopped_before_it_is_in_place_leaves_the_old_one() {
+    let _builds = builds();
+    let dir = Scratch::new("lut-stopped");
+    let path = dir.0.join("hdr-look-0.cube");
+    std::fs::write(&path, "old").unwrap();
+    let write = |cancelled: &dyn Fn() -> bool| {
+        lutfile::write(&path, 1.2, Encoding::Pq, lut::D65, cancelled)
+    };
+    // cancelled only once the whole table is in the temp file
+    let written = || {
+        std::fs::read_dir(&dir.0).unwrap().flatten().any(|e| {
+            e.path() != path && std::fs::metadata(e.path()).is_ok_and(|info| info.len() > 0)
+        })
+    };
+    assert!(!write(&written).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+
+    lutfile::DISABLED.store(true, std::sync::atomic::Ordering::SeqCst); // the plugin unloads
+    let unloading = write(&|| false);
+    lutfile::DISABLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(!unloading.unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+    assert_eq!(names(&dir.0), ["hdr-look-0.cube"]);
+}
+
+#[test]
+fn a_build_removes_only_old_temp_files_of_its_own_table() {
+    let _builds = builds();
+    let dir = Scratch::new("lut-stale");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    for (name, stale) in [
+        ("hdr-look-0.cube.x1.tmp", true),  // versions before 1.4
+        ("hdr-look-0.cube.x2.tmp", false), // another instance may still be writing it
+        ("hdr-look-0.cube.bak", true),
+        ("hdr-look-1.cube.x1.tmp", true),
+    ] {
+        let file = std::fs::File::create(dir.0.join(name)).unwrap();
+        if stale {
+            file.set_modified(old).unwrap();
+        }
+    }
+    let path = dir.0.join("hdr-look-0.cube");
+    assert!(lutfile::write(&path, 1.2, Encoding::Pq, lut::D65, &|| false).unwrap());
+    assert_eq!(
+        names(&dir.0),
+        [
+            "hdr-look-0.cube",
+            "hdr-look-0.cube.bak",
+            "hdr-look-0.cube.x2.tmp",
+            "hdr-look-1.cube.x1.tmp"
+        ]
+    );
+}
+
+/// Uninstalling deletes the tables after this wait: a build that ended later would leave its file behind.
+#[test]
+fn waiting_for_the_writer_lasts_until_the_table_is_in_place() {
+    let _builds = builds();
+    let dir = Scratch::new("lut-wait");
+    let path = dir.0.join("hdr-look-0.cube");
+    let (started, building) = std::sync::mpsc::channel();
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            let running = move || {
+                let _ = started.send(());
+                false
+            };
+            lutfile::write(&path, 1.2, Encoding::Pq, lut::D65, &running).unwrap()
+        });
+        building.recv().unwrap();
+        lutfile::wait_for_writer();
+        assert!(path.exists());
+    });
 }
 
 #[test]
@@ -314,6 +417,7 @@ fn uninstalling_removes_every_table_and_the_rest_of_a_killed_build_only() {
         "sdr-look-1.cube",
         ".hdr-look-1.cube.4242.0123456789ab.tmp",
         "sdr-look-0.cube.x1.tmp", // versions before 1.4
+        "hdr-look-0.cube.bak",
         "hdr-look-2.cube",
         "settings.json",
         "theirs.cube",
@@ -323,7 +427,12 @@ fn uninstalling_removes_every_table_and_the_rest_of_a_killed_build_only() {
     lutfile::remove_all(&dir.0);
     assert_eq!(
         names(&dir.0),
-        ["hdr-look-2.cube", "settings.json", "theirs.cube"]
+        [
+            "hdr-look-0.cube.bak",
+            "hdr-look-2.cube",
+            "settings.json",
+            "theirs.cube"
+        ]
     );
 }
 
