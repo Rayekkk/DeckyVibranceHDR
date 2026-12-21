@@ -83,7 +83,7 @@ fn settings() -> impl Strategy<Value = (Map<String, Value>, Map<String, Value>)>
 
 /// A game's name as a file may hold it and, when there is one in it, as it must be read.
 fn name() -> impl Strategy<Value = (Option<Value>, Option<String>)> {
-    let letter = any::<char>().prop_filter("no space", |c| !dk::py::is_space(*c));
+    let letter = any::<char>().prop_filter("no space", |c| !is_space(*c));
     let word = vec(letter, 1..40).prop_map(String::from_iter);
     let space = select(vec![
         " ", "  ", "\t", "\r\n", "\u{a0}", "\u{3000}", "\u{1f} ",
@@ -248,7 +248,7 @@ proptest! {
         let mut first = first;
         for values in [&mut first, &mut again] {
             for game in values["games"].as_object_mut().unwrap().values_mut() {
-                game["name"] = json!(dk::py::strip(game["name"].as_str().unwrap()));
+                game["name"] = json!(game["name"].as_str().unwrap().trim_matches(is_space));
             }
         }
         prop_assert_eq!(again, first);

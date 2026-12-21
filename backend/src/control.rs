@@ -188,13 +188,15 @@ pub fn is_appid(appid: &str) -> bool {
     (1..=10).contains(&b.len()) && b[0] != b'0' && b.iter().all(u8::is_ascii_digit)
 }
 
-/// `" ".join(name.split())[:100]`, else `"App <id>"`.
+/// Whitespace in a game name: Unicode whitespace and the four ASCII information separators.
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
+}
+
+/// The name with runs of whitespace joined by one space, at most 100 characters; else `"App <id>"`.
 pub fn game_name(name: &Value, appid: &str) -> String {
     let name = name.as_str().map_or(String::new(), |n| {
-        let words: Vec<&str> = n
-            .split(dk::py::is_space)
-            .filter(|w| !w.is_empty())
-            .collect();
+        let words: Vec<&str> = n.split(is_space).filter(|w| !w.is_empty()).collect();
         words.join(" ").chars().take(100).collect()
     });
     if name.is_empty() {

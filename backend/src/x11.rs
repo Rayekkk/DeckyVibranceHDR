@@ -151,22 +151,13 @@ pub fn cardinal_to_float(raw: i128) -> Option<f64> {
     value.is_finite().then_some(f64::from(value))
 }
 
-/// Python's `int(text)` for what xprop prints: an optional sign and decimal digits.
-fn py_int(text: &str) -> Option<i128> {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.strip_prefix('+').unwrap_or(text).parse().ok()
-}
-
 /// The text after `= ` in xprop's line, stripped.
 fn value_of(out: &str) -> Option<&str> {
     out.split_once("= ").map(|(_, v)| v.trim())
 }
 
 pub fn parse_int_atom(out: &str) -> Option<i128> {
-    py_int(value_of(out)?)
+    value_of(out)?.parse().ok()
 }
 
 /// A plain CARDINAL, not one of the floats gamescope bit-casts.

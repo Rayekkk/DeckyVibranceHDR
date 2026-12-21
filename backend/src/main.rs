@@ -80,7 +80,8 @@ fn plugin(updates: Rc<Updates>, version: String, home: String, ready: Ready) -> 
             &[],
             move |[expected]| {
                 let u = u2.clone();
-                async move { Ok(u.download(&dk::py::str_of(&expected)).await) }
+                let expected = expected.as_str().unwrap_or_default().to_owned();
+                async move { Ok(u.download(&expected).await) }
             },
         )
         .rpc(

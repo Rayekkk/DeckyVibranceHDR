@@ -2,8 +2,8 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! The .cube LUTs gamescope applies as a "look". Every expression keeps 1.x's Python order of
-//! operations (and `sum()`'s compensated summation) so that the files are byte for byte the ones 1.x wrote.
+//! The .cube LUTs gamescope applies as a "look". Every expression keeps 1.4.0's order of operations and compensated
+//! summation, so that the files are byte for byte the ones 1.4.0 wrote.
 
 use std::sync::Mutex;
 
@@ -73,21 +73,12 @@ pub enum LutError {
     Invalid(String),
 }
 
-/// Python's `max(a, b)`: the first unless the second is greater.
-fn py_max(a: f64, b: f64) -> f64 {
-    if b > a { b } else { a }
-}
-/// Python's `min(a, b)`: the first unless the second is smaller.
-fn py_min(a: f64, b: f64) -> f64 {
-    if b < a { b } else { a }
-}
-
-/// Python's `sum()` of floats (3.12+: Neumaier's compensated summation), started from the int 0.
-fn py_sum(items: &[f64]) -> f64 {
+/// Sum of a few floats with Neumaier compensation: every addition's rounding error is kept and added at the end.
+fn compensated_sum(items: &[f64]) -> f64 {
     let Some((&first, rest)) = items.split_first() else {
         return 0.0;
     };
-    let mut total = 0.0 + first; // int 0 + float, as Python does
+    let mut total = 0.0 + first; // the sum starts from zero
     let mut c = 0.0;
     for &x in rest {
         let t = total + x;
@@ -109,7 +100,8 @@ pub fn pq_to_linear(e: f64) -> f64 {
         return 0.0;
     }
     let ep = e.powf(1.0 / M2);
-    let num = py_max(ep - C1, 0.0);
+    let diff = ep - C1;
+    let num = if 0.0 > diff { 0.0 } else { diff };
     let den = C2 - C3 * ep;
     if den <= 0.0 {
         return 1.0;
@@ -176,7 +168,7 @@ fn matmul(a: &M3, b: &M3) -> M3 {
     let mut out = [[0.0; 3]; 3];
     for (row, out_row) in a.iter().zip(out.iter_mut()) {
         for (j, cell) in out_row.iter_mut().enumerate() {
-            *cell = py_sum(&[row[0] * b[0][j], row[1] * b[1][j], row[2] * b[2][j]]);
+            *cell = compensated_sum(&[row[0] * b[0][j], row[1] * b[1][j], row[2] * b[2][j]]);
         }
     }
     out
@@ -276,7 +268,7 @@ fn from_ictcp(value: V3, saturation: f64, t: &Transform) -> V3 {
     if let Some(m) = &t.from_2020 {
         linear = mul3(m, linear);
     }
-    linear.map(|c| t.encoding.encode(py_min(c, t.ceiling)))
+    linear.map(|c| t.encoding.encode(if t.ceiling < c { t.ceiling } else { c }))
 }
 
 type GridKey = (usize, Encoding, u64, u64);
