@@ -10,7 +10,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 ### 🐛 Fixed
 
-- **Colors:** after an internal error the panel no longer stays on "building", and the monitor keeps running.
+- **Colors:** after an internal error the panel no longer stays on "Preparing the colors…", and the monitor keeps running.
 - **Settings:** a change broken off by an internal error is saved as the panel shows it.
 
 ## [2.0.0] - 2026-12-15
