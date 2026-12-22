@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use dk::process::{self, Options};
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 use crate::tests::trial;
 
 pub const ATOM_SDR_WIDENESS: &str = "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS";
@@ -128,7 +128,7 @@ async fn xprop(args: &[&str], display: Option<&str>) -> Option<String> {
     let mut argv = vec![program(), "-root".to_owned()];
     argv.extend(args.iter().map(|a| (*a).to_owned()));
     let out = process::run(&argv, timeout(), options(&display)).await;
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     trial::step();
     out.ok().map(|out| out.stdout_text())
 }
@@ -140,7 +140,7 @@ async fn xprop_set(name: &str, format: &str, value: &str) -> bool {
         ..options(&display())
     };
     let done = process::run(&argv, timeout(), options).await.is_ok();
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     trial::step();
     done
 }

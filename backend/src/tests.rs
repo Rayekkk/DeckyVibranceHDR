@@ -17,10 +17,10 @@ use serde_json::{Value, json};
 
 use crate::golden::{EDIDS, LUTS, SDR_SPLIT, SETTINGS_JSON};
 use crate::lut::{self, Encoding};
-use crate::state::{PluginState, st};
-use crate::{About, REPOSITORY, edid, effects, lutfile, plugin, x11};
 #[cfg(target_os = "linux")]
-use crate::{control, panel};
+use crate::panel;
+use crate::state::{PluginState, st};
+use crate::{About, REPOSITORY, control, edid, effects, lutfile, plugin, x11};
 
 fn encoding(name: &str) -> Encoding {
     if name == "pq" {
@@ -32,6 +32,7 @@ fn encoding(name: &str) -> Encoding {
 
 /// Where a test makes the plugin's work go wrong: after every xprop, in the middle of a colour table's write and before
 /// and after that of the settings.
+#[cfg(target_os = "linux")]
 pub mod trial {
     use dk::fs::fault;
     use std::sync::Mutex;
@@ -503,6 +504,8 @@ fn uninstalling_removes_every_table_and_the_rest_of_a_killed_build_only() {
 #[test]
 fn calls_take_the_values_the_panel_sends() {
     let _builds = builds();
+    let dir = Scratch::new("calls");
+    control::set_settings_path(dir.0.join("settings.json"));
     let clean = || {
         let mut s = st();
         *s = PluginState::new();

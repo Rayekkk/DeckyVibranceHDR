@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::lut::{self, Encoding, LutError};
 use crate::state::Look;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 use crate::tests::trial;
 use crate::x11::{FileIdentity, file_identity};
 
@@ -107,7 +107,7 @@ pub fn write(
     remove_stale(folder, |entry| {
         entry.starts_with(&format!("{name}.")) && entry.ends_with(".tmp")
     });
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     trial::disk();
     // The temp file is opened before the build runs: a folder that cannot be written fails before a full 33-cube.
     let mut build = |f: &mut File| -> Result<(), Error> {
@@ -120,7 +120,7 @@ pub fn write(
             return Err(cancelled_error());
         }
         f.write_all(text.as_bytes())?;
-        #[cfg(test)]
+        #[cfg(all(test, target_os = "linux"))]
         trial::step();
         Ok(())
     };
@@ -226,12 +226,12 @@ pub fn write_settings(
     for (k, v) in values {
         snapshot.insert(k, v);
     }
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     trial::disk();
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     trial::step();
     fs::write_json(path, &Value::Object(snapshot.clone()), &Json::default())?;
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     trial::step();
     *saved = snapshot;
     Ok(())
