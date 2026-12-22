@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use dk::Error;
@@ -124,6 +125,16 @@ static SCHED: LazyLock<Mutex<Sched>> = LazyLock::new(|| Mutex::new(Sched::defaul
 
 fn sched() -> std::sync::MutexGuard<'static, Sched> {
     SCHED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What `work` gives; None when it panicked (the log has its file and line), so that what comes after still runs.
+async fn caught<T>(work: impl Future<Output = T>) -> Option<T> {
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(|cx| {
+        let polled = std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx));
+        std::panic::catch_unwind(polled).map_or(Poll::Ready(None), |poll| poll.map(Some))
+    })
+    .await
 }
 
 fn secs(s: f64) -> Duration {
@@ -291,6 +302,9 @@ pub async fn set_sdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answ
     let Some(_guard) = mutation().await? else {
         return answer();
     };
+    if enabled {
+        capture_sdr_baseline().await;
+    }
     if let Some(v) = saturation {
         st().set("sdr_saturation", v);
     }
@@ -299,9 +313,6 @@ pub async fn set_sdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answ
             schedule_save();
         }
         return answer();
-    }
-    if enabled && !st().b("sdr_enabled") {
-        capture_sdr_baseline().await;
     }
     st().set("sdr_enabled", enabled);
     if !enabled {
@@ -426,19 +437,20 @@ pub async fn set_game((appid, name): (String, String)) -> Answer {
     let Some(_guard) = mutation().await? else {
         return answer();
     };
-    let scope = {
+    let scope = match st().games.contains_key(&appid) {
+        true => appid.clone(),
+        false => String::new(),
+    };
+    before_scope(&scope).await;
+    {
         let mut s = st();
         let shown = match appid.is_empty() {
             true => Value::Null,
             false => serde_json::json!({"appid": appid, "name": name}),
         };
         s.set("game", shown);
-        s.game = (!appid.is_empty()).then(|| (appid.clone(), name));
-        match s.games.contains_key(&appid) {
-            true => appid,
-            false => String::new(),
-        }
-    };
+        s.game = (!appid.is_empty()).then_some((appid, name));
+    }
     switch_scope(&scope).await;
     answer()
 }
@@ -469,14 +481,13 @@ pub async fn set_own_settings((enabled, appid): (bool, String)) -> Answer {
             entry.insert("name".into(), name.into());
             entry.extend(live_values());
             st().games.insert(appid.clone(), Value::Object(entry));
+            publish_games();
         }
+        schedule_save();
         switch_scope(&appid).await;
-    } else if known {
-        switch_scope("").await;
-        st().games.shift_remove(&appid);
+    } else {
+        drop_game(&appid).await;
     }
-    publish_games();
-    schedule_save();
     answer()
 }
 
@@ -487,67 +498,83 @@ pub async fn forget_game((appid,): (String,)) -> Answer {
     if !st().games.contains_key(&appid) {
         return Err(Error::refusal("that game has no settings of its own"));
     }
-    if st().s("scope") == appid {
-        switch_scope("").await;
-    }
-    st().games.shift_remove(&appid);
-    publish_games();
-    schedule_save();
+    drop_game(&appid).await;
     answer()
 }
 
 // ---- internals ----
 
-/// Before SDR goes on: what the atom holds is what switching it off puts back.
+/// Before SDR goes on: what the atom holds is what switching it off puts back. Called before anything else changes, so
+/// that a call broken off in here has changed nothing.
 async fn capture_sdr_baseline() {
     let read = {
         let s = st();
-        !s.b("sdr_applied") && s.last_sdr_attempted.is_none() && !s.disconnected
+        let on = s.b("sdr_enabled") || s.b("sdr_applied") || s.last_sdr_attempted.is_some();
+        !on && !s.disconnected && !s.b("external_display")
     };
     if read && let Some(live) = x11::read_float_atom(ATOM_SDR_WIDENESS).await {
         st().sdr_baseline = Some(live);
     }
 }
 
-/// Make `scope`'s values the live ones ("" the everyday ones). Runs under the mutation lock.
-async fn switch_scope(scope: &str) {
-    let current = st().s("scope").to_owned();
-    if scope == current {
-        return;
+/// The values of `scope` ("" the everyday ones); None when they are the live ones already.
+fn scope_values(scope: &str) -> Option<Map<String, Value>> {
+    let s = st();
+    let of_scope = match scope {
+        _ if s.s("scope") == scope => None,
+        "" => s.everyday.as_ref(),
+        _ => s.games.get(scope).and_then(Value::as_object),
+    };
+    let values = KEYS.iter().map(|k| {
+        let value = of_scope?.get(*k).cloned().unwrap_or(Value::Null);
+        Some(((*k).to_owned(), value))
+    });
+    values.collect()
+}
+
+/// To run before anything changes for a switch to `scope`.
+async fn before_scope(scope: &str) {
+    if scope_values(scope).is_some_and(|values| values["sdr_enabled"] == true) {
+        capture_sdr_baseline().await;
     }
+}
+
+/// Forget a game's own settings; the everyday ones come back if it is the one that runs.
+async fn drop_game(appid: &str) {
+    let live = st().s("scope") == appid;
+    if live {
+        before_scope("").await;
+    }
+    st().games.shift_remove(appid);
+    publish_games();
+    schedule_save();
+    if live {
+        switch_scope("").await;
+    }
+}
+
+/// Make `scope`'s values the live ones ("" the everyday ones). Runs under the mutation lock. All that is remembered
+/// changes, and its save is due, before the first await: a call broken off later leaves only the screen behind, which
+/// the monitor puts right.
+async fn switch_scope(scope: &str) {
+    let Some(values) = scope_values(scope) else {
+        return;
+    };
     let live = live_values();
-    let values = {
+    {
         let mut s = st();
+        let current = s.s("scope").to_owned();
         if let Some(Value::Object(game)) = s.games.get_mut(&current) {
             game.extend(live.clone());
-        } else if current.is_empty() {
-            s.everyday = Some(live.clone());
         }
-        let target = if scope.is_empty() {
-            s.everyday.clone().unwrap_or_else(|| live.clone())
-        } else {
-            s.games
-                .get(scope)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default()
-        };
-        let values: Map<String, Value> = KEYS
-            .iter()
-            .map(|k| {
-                (
-                    k.to_string(),
-                    target.get(*k).cloned().unwrap_or(Value::Null),
-                )
-            })
-            .collect();
-        s.set("scope", scope);
-        if scope.is_empty() {
+        if current.is_empty() {
+            s.everyday = Some(live.clone());
+        } else if scope.is_empty() {
             s.everyday = None;
         }
-        values
-    };
-    publish_games();
+        s.set("scope", scope);
+    }
+    schedule_save();
     let game = st()
         .game
         .as_ref()
@@ -563,7 +590,6 @@ async fn switch_scope(scope: &str) {
     if values != live {
         apply_values(values).await;
     }
-    schedule_save();
 }
 
 /// Put a whole set of values on screen; only a half whose values changed is touched.
@@ -582,15 +608,7 @@ async fn apply_values(values: Map<String, Value>) {
     if hdr {
         invalidate_hdr_jobs();
     }
-    let capture = {
-        let s = st();
-        values["sdr_enabled"] == true && !s.b("sdr_enabled") && !s.b("external_display")
-    };
-    // before any await: a stop saves what is here under the scope switch_scope has just set
     st().public.extend(values);
-    if capture {
-        capture_sdr_baseline().await;
-    }
     let apply = {
         let s = st();
         !s.disconnected && !s.b("external_display")
@@ -841,7 +859,7 @@ fn schedule_look(look: Look) {
     };
     let run: Job = Arc::new(move || {
         Box::pin(async move {
-            build_look(look, token, current).await;
+            caught(build_look(look, token, current)).await; // a later check builds it again
             let mut s = st();
             if token == s.look(look).generation {
                 s.set(spec.generating, false);
@@ -1272,7 +1290,7 @@ fn monitor_loop() -> BoxFut {
             since_panel += elapsed;
             if since_panel >= PANEL_CHECK_INTERVAL_S {
                 since_panel = 0.0;
-                if !panel_tick().await {
+                if caught(panel_tick()).await != Some(true) {
                     continue;
                 }
             }
@@ -1281,7 +1299,7 @@ fn monitor_loop() -> BoxFut {
             }
             if since_watch >= WATCH_INTERVAL_S {
                 since_watch = 0.0;
-                watch_tick().await;
+                caught(watch_tick()).await;
             }
         }
     })
@@ -1433,10 +1451,10 @@ fn forget_session_ownership() {
     }
 }
 
-/// Connect to gamescope, then (once) start the monitor, also after a failed connect.
+/// Connect to gamescope, then (once) start the monitor, which connects again after a failure.
 fn start_when_ready(start_monitor: bool) -> BoxFut {
     Box::pin(async move {
-        connect().await;
+        caught(connect()).await;
         if start_monitor && !st().unloading {
             track(monitor_loop());
         }

@@ -11,7 +11,8 @@ use serde_json::json;
 
 use super::*;
 use crate::golden::EDIDS;
-use crate::tests::{Machine, Scratch};
+use crate::state::PluginState;
+use crate::tests::{Machine, Scratch, trial};
 use crate::x11::{ATOM_EDID_PATH, ATOM_IS_EXTERNAL, ATOM_LOOK_G22, ATOM_LOOK_PQ};
 
 const SDR: &str = ATOM_SDR_WIDENESS;
@@ -142,6 +143,37 @@ impl Life {
         assert_eq!(self.look(ATOM_LOOK_G22), "");
     }
 
+    /// gamescope holds what the settings say, and nothing is under way or in error.
+    fn as_the_settings_say(&self, what: &str) {
+        let state = format!("{what}\n{:?}", st().public);
+        let built_in = !st().b("external_display");
+        let slider = st().f("sdr_saturation");
+        let (value, look) = sdr_split(slider);
+        let sdr = built_in && st().b("sdr_enabled");
+        let expected = if sdr { value } else { 0.4 };
+        assert_eq!(self.atom(SDR), float(expected), "{state}");
+        let g22 = self.look(ATOM_LOOK_G22);
+        if sdr && look != 1.0 {
+            assert!(g22.starts_with("sdr-look-"), "{g22}; {state}");
+            assert_eq!(st().f("sdr_look_saturation"), look, "{state}");
+        } else {
+            assert_eq!(g22, "", "{state}");
+        }
+        let pq = self.look(ATOM_LOOK_PQ);
+        let hdr = st().f("hdr_saturation");
+        if built_in && st().b("hdr_enabled") && hdr != 1.0 {
+            assert!(pq.starts_with("hdr-look-"), "{pq}; {state}");
+            assert_eq!(st().f("hdr_applied_saturation"), hdr, "{state}");
+        } else {
+            assert_eq!(pq, "theirs.cube", "{state}");
+        }
+        assert_eq!(shown("reason"), "ready", "{state}");
+        assert!(
+            !st().b("generating") && !st().b("sdr_generating"),
+            "{state}"
+        );
+    }
+
     fn run(&self, test: impl Future<Output = ()>) {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -164,8 +196,10 @@ async fn until(what: &str, done: impl Fn() -> bool) {
     panic!("timed out: {what}; {:?}", st().public);
 }
 
-/// Wait for the queued writes, builds and saves.
+/// Wait for the queued writes, builds and saves, which start at once: these tests are not about how long a slider rests.
 async fn settle() {
+    let now = Instant::now();
+    sched().due.values_mut().for_each(|due| *due = now);
     let workers = ["sdr", "sdr_look", "hdr", "settings"];
     until("workers", || !workers.iter().any(|w| worker_alive(w))).await;
 }
@@ -631,20 +665,29 @@ fn game_changes_that_make_no_sense_are_refused() {
     let life = Life::new("refusals", WIDE);
     life.run(async {
         start().await;
+        let all = || {
+            let s = st();
+            (s.public.clone(), s.games.clone(), s.save_generation)
+        };
+        let before = all();
         for no_id in ["../x", "042"] {
             let refused = set_game((no_id.into(), String::new())).await.unwrap_err();
             assert!(refused.is_refusal(), "{refused}");
         }
+        assert_eq!(all(), before);
         play("42").await;
+        let before = all();
         // the panel still showed the game before this one
-        assert!(own(true, "41").await.is_err());
-        assert!(forget("41").await.is_err());
+        assert!(own(true, "41").await.unwrap_err().is_refusal());
+        assert!(forget("41").await.unwrap_err().is_refusal());
+        assert_eq!(all(), before);
         for id in 100..100 + MAX_GAMES {
             st().games.insert(id.to_string(), json!({"name": "x"}));
         }
+        let before = all();
         let full = own(true, "42").await.unwrap_err();
         assert!(full.message().contains("at most 200 games"), "{full}");
-        assert_eq!(st().games.len(), MAX_GAMES);
+        assert_eq!(all(), before);
     });
 }
 
@@ -689,8 +732,11 @@ fn settings_that_cannot_be_read_are_never_overwritten() {
         tokio::join!(main(), async {
             until("the error", || !shown("settings_error").is_empty()).await;
             assert!(shown("reason").starts_with("could not load settings: "));
-            assert!(set_sdr_saturation((2.0,)).await.is_err());
-            assert!(reset(()).await.is_err());
+            let before = st().public.clone();
+            for call in CALLS {
+                assert!(act(call).await.unwrap_err().is_refusal(), "{call}");
+            }
+            assert_eq!(st().public, before);
             persist();
             assert!(path.is_dir());
             std::fs::remove_dir(&path).unwrap();
@@ -1117,33 +1163,170 @@ fn random_use_always_heals_to_the_settings() {
                 slow_ticks(2).await;
             }
 
-            let state = format!("seed {seed}: {log:?}\n{:?}", st().public);
-            let slider = st().f("sdr_saturation");
-            let (value, look) = sdr_split(slider);
-            let sdr = built_in && st().b("sdr_enabled");
-            let expected = if sdr { value } else { 0.4 };
-            assert_eq!(life.atom(SDR), float(expected), "{state}");
-            let g22 = life.look(ATOM_LOOK_G22);
-            if sdr && look != 1.0 {
-                assert!(g22.starts_with("sdr-look-"), "{g22}; {state}");
-                assert_eq!(st().f("sdr_look_saturation"), look, "{state}");
-            } else {
-                assert_eq!(g22, "", "{state}");
-            }
-            let pq = life.look(ATOM_LOOK_PQ);
-            let hdr = st().f("hdr_saturation");
-            if built_in && st().b("hdr_enabled") && hdr != 1.0 {
-                assert!(pq.starts_with("hdr-look-"), "{pq}; {state}");
-                assert_eq!(st().f("hdr_applied_saturation"), hdr, "{state}");
-            } else {
-                assert_eq!(pq, "theirs.cube", "{state}");
-            }
-            assert_eq!(shown("reason"), "ready", "{state}");
-            assert!(
-                !st().b("generating") && !st().b("sdr_generating"),
-                "{state}"
-            );
+            life.as_the_settings_say(&format!("seed {seed}: {log:?}"));
         });
         life.untouched();
     }
+}
+
+const CALLS: [&str; 12] = [
+    "sdr on",
+    "sdr off",
+    "sdr slider",
+    "hdr on",
+    "hdr off",
+    "hdr slider",
+    "reset",
+    "play",
+    "quit",
+    "own on",
+    "own off",
+    "forget",
+];
+
+/// One thing the panel does.
+async fn act(what: &str) -> Result<Value, Error> {
+    let game = |appid: &str| (appid.to_owned(), "Game".to_owned());
+    match what {
+        "sdr on" => set_sdr_enabled((true, Some(2.0))).await,
+        "sdr off" => set_sdr_enabled((false, None)).await,
+        "sdr slider" => set_sdr_saturation((2.5,)).await,
+        "hdr on" => set_hdr_enabled((true, Some(1.3))).await,
+        "hdr off" => set_hdr_enabled((false, None)).await,
+        "hdr slider" => set_hdr_saturation((1.4,)).await,
+        "reset" => reset(()).await,
+        "play" => set_game(game("42")).await,
+        "quit" => set_game(game("")).await,
+        "own on" => set_own_settings((true, "42".to_owned())).await,
+        "own off" => set_own_settings((false, "42".to_owned())).await,
+        "forget" => forget_game(("42".to_owned(),)).await,
+        _ => unreachable!("{what}"),
+    }
+}
+
+/// Every call that changes something, broken off by a panic at each of its steps, or with the disk full: the screen, the
+/// memory and the file end up saying the same, nothing stays under way, and the same call again leaves what a good one
+/// leaves.
+#[test]
+fn a_call_broken_off_anywhere_leaves_nothing_half_done() {
+    const ON: [&str; 5] = ["play", "own on", "sdr on", "hdr on", "quit"];
+    const OFF: [&str; 7] = [
+        "sdr on", "hdr on", "play", "own on", "sdr off", "hdr off", "quit",
+    ];
+    let life = Life::new("trial", WIDE);
+    let mut wrong = vec![];
+    life.run(async {
+        start().await;
+        for (before, playing, call) in [
+            (&[][..], false, "sdr on"),
+            (&["sdr on"], false, "sdr off"),
+            (&["sdr on"], false, "sdr slider"),
+            (&[], false, "hdr on"),
+            (&["hdr on"], false, "hdr off"),
+            (&["hdr on"], false, "hdr slider"),
+            (&["sdr on", "hdr on"], false, "reset"),
+            (&["sdr on"], true, "own on"),
+            (&ON, false, "play"),
+            (&ON, true, "own off"),
+            (&OFF, true, "quit"),
+            (&OFF, true, "forget"),
+        ] {
+            let prepare = async || {
+                act("quit").await.unwrap();
+                act("reset").await.unwrap();
+                let _ = act("forget").await;
+                settle().await;
+                life.untouched();
+                for step in before.iter().chain(playing.then_some(&"play")) {
+                    act(step).await.unwrap();
+                }
+                settle().await;
+            };
+            let left = || {
+                let mut looks = [life.look(ATOM_LOOK_PQ), life.look(ATOM_LOOK_G22)];
+                looks.iter_mut().for_each(|l| l.truncate("hdr-look".len()));
+                (st().public.clone(), life.saved(), life.atom(SDR), looks)
+            };
+            let said = async |what: &str| {
+                st().slow_checks = SLOW_CHECK_EVERY - 1;
+                watch_tick().await;
+                check_panel().await;
+                life.as_the_settings_say(what);
+                assert!(!st().settings_dirty, "{what}: not saved");
+                assert_eq!(st().s("settings_error"), "", "{what}");
+                let saved = life.saved();
+                let memory = settings_values(saved.as_object().unwrap());
+                assert_eq!(saved, Value::Object(memory), "{what}: file and memory");
+            };
+            prepare().await;
+            act(call).await.unwrap();
+            settle().await;
+            said(call).await;
+            let good = left();
+            for step in 0.. {
+                let name = format!("{before:?} {playing} {call}, step {step}");
+                prepare().await;
+                trial::panic_at(step);
+                let answer = tokio::spawn(act(call)).await;
+                settle().await;
+                if !trial::panicked() {
+                    trial::over();
+                    assert!(answer.is_ok_and(|a| a.is_ok()), "{name}");
+                    break;
+                }
+                let checked = caught(async {
+                    said(&name).await;
+                    if let Err(e) = act(call).await {
+                        assert!(call == "forget" && e.is_refusal(), "{name}: {e}");
+                    }
+                    settle().await;
+                    assert_eq!(left(), good, "{name}");
+                    act("quit").await.unwrap();
+                    act("reset").await.unwrap();
+                    life.untouched();
+                });
+                if checked.await.is_none() {
+                    wrong.push(name);
+                    *st() = PluginState::new();
+                    life.server(":0", life.gamescope(0.4));
+                    for file in ["settings/settings.json", "settings/settings.json.last-good"] {
+                        std::fs::remove_file(life.path(file)).unwrap();
+                    }
+                    start().await;
+                }
+            }
+            let name = format!("{before:?} {playing} {call}, full disk");
+            prepare().await;
+            trial::disk_full(true);
+            act(call).await.unwrap();
+            settle().await;
+            let error = shown("settings_error");
+            assert!(error.contains("No space left on device"), "{name}: {error}");
+            trial::disk_full(false);
+            said(&name).await;
+            act(call).await.map(drop).unwrap_or_default();
+            settle().await;
+            assert_eq!(left(), good, "{name}");
+        }
+    });
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+/// A panic while connecting and one in a later check do not end the monitor.
+#[test]
+fn the_monitor_goes_on_after_a_panic() {
+    let life = Life::new("monitor", WIDE);
+    life.save(json!({"sdr_enabled": true, "sdr_saturation": 2.0}));
+    life.run(async {
+        trial::panic_at(0);
+        main().await;
+        until("the panic while connecting", trial::panicked).await;
+        assert!(!st().b("ready"));
+        settle().await; // the first save would take the next panic
+        trial::panic_at(0);
+        SLEPT.store(10, Ordering::SeqCst); // a wake-up brings the check forward
+        until("the panic in a check", trial::panicked).await;
+        SLEPT.store(20, Ordering::SeqCst);
+        until("applied", || life.atom(SDR) == float(2.0)).await;
+    });
 }

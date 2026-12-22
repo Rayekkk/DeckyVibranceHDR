@@ -30,6 +30,53 @@ fn encoding(name: &str) -> Encoding {
     }
 }
 
+/// Where a test makes the plugin's work go wrong: after every xprop, in the middle of a colour table's write and before
+/// and after that of the settings.
+pub mod trial {
+    use dk::fs::fault;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+
+    static LEFT: Mutex<Option<u32>> = Mutex::new(None);
+    /// 0: not on trial, 1: full, 2: with room again.
+    static DISK: AtomicU32 = AtomicU32::new(0);
+
+    pub fn step() {
+        let mut left = LEFT.lock().unwrap();
+        let now = *left == Some(0);
+        *left = left.and_then(|n| n.checked_sub(1));
+        drop(left);
+        assert!(!now, "a trial");
+    }
+
+    pub fn panic_at(step: u32) {
+        *LEFT.lock().unwrap() = Some(step);
+    }
+
+    /// Whether the panic asked for came.
+    pub fn panicked() -> bool {
+        LEFT.lock().unwrap().is_none()
+    }
+
+    /// The faults of dk are per thread: this is the one that writes.
+    pub fn disk() {
+        match DISK.load(SeqCst) {
+            0 => {}
+            1 => fault::fail_after_bytes(0, fault::ENOSPC),
+            _ => fault::clear(),
+        }
+    }
+
+    pub fn disk_full(full: bool) {
+        DISK.store(if full { 1 } else { 2 }, SeqCst);
+    }
+
+    pub fn over() {
+        *LEFT.lock().unwrap() = None;
+        DISK.store(0, SeqCst);
+    }
+}
+
 /// A folder of its own for each test, removed afterwards.
 pub struct Scratch(pub PathBuf);
 
@@ -630,6 +677,7 @@ impl Drop for Machine {
         for stand_in in [&x11::PROGRAM, &x11::SOCKETS, &panel::DRM_SYSFS] {
             stand_in.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
+        trial::over();
         control::SLEPT.store(0, std::sync::atomic::Ordering::SeqCst);
         x11::TIMEOUT_MS.store(3000, std::sync::atomic::Ordering::SeqCst);
     }

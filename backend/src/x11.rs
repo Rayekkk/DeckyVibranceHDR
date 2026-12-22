@@ -19,6 +19,9 @@ use std::time::Duration;
 
 use dk::process::{self, Options};
 
+#[cfg(test)]
+use crate::tests::trial;
+
 pub const ATOM_SDR_WIDENESS: &str = "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS";
 pub const ATOM_LOOK_PQ: &str = "GAMESCOPE_COLOR_LOOK_PQ";
 pub const ATOM_LOOK_G22: &str = "GAMESCOPE_COLOR_LOOK_G22";
@@ -124,10 +127,10 @@ async fn xprop(args: &[&str], display: Option<&str>) -> Option<String> {
     let display = display.map_or_else(self::display, str::to_owned);
     let mut argv = vec![program(), "-root".to_owned()];
     argv.extend(args.iter().map(|a| (*a).to_owned()));
-    process::run(&argv, timeout(), options(&display))
-        .await
-        .ok()
-        .map(|out| out.stdout_text())
+    let out = process::run(&argv, timeout(), options(&display)).await;
+    #[cfg(test)]
+    trial::step();
+    out.ok().map(|out| out.stdout_text())
 }
 
 async fn xprop_set(name: &str, format: &str, value: &str) -> bool {
@@ -136,7 +139,10 @@ async fn xprop_set(name: &str, format: &str, value: &str) -> bool {
         check: true,
         ..options(&display())
     };
-    process::run(&argv, timeout(), options).await.is_ok()
+    let done = process::run(&argv, timeout(), options).await.is_ok();
+    #[cfg(test)]
+    trial::step();
+    done
 }
 
 /// gamescope stores these floats bit-cast into a CARDINAL.

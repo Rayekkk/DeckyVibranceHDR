@@ -20,6 +20,8 @@ use serde_json::{Map, Value};
 
 use crate::lut::{self, Encoding, LutError};
 use crate::state::Look;
+#[cfg(test)]
+use crate::tests::trial;
 use crate::x11::{FileIdentity, file_identity};
 
 /// 33 points: the usual size for a creative LUT; gamescope accepts 2 to 128.
@@ -105,6 +107,8 @@ pub fn write(
     remove_stale(folder, |entry| {
         entry.starts_with(&format!("{name}.")) && entry.ends_with(".tmp")
     });
+    #[cfg(test)]
+    trial::disk();
     // The temp file is opened before the build runs: a folder that cannot be written fails before a full 33-cube.
     let mut build = |f: &mut File| -> Result<(), Error> {
         let text =
@@ -115,7 +119,10 @@ pub fn write(
         if stop() {
             return Err(cancelled_error());
         }
-        f.write_all(text.as_bytes()).map_err(Error::from)
+        f.write_all(text.as_bytes())?;
+        #[cfg(test)]
+        trial::step();
+        Ok(())
     };
     // the last moment a cancel keeps the new table from gamescope
     let publish = |rename: &mut dyn FnMut() -> Result<(), Error>| {
@@ -219,7 +226,13 @@ pub fn write_settings(
     for (k, v) in values {
         snapshot.insert(k, v);
     }
+    #[cfg(test)]
+    trial::disk();
+    #[cfg(test)]
+    trial::step();
     fs::write_json(path, &Value::Object(snapshot.clone()), &Json::default())?;
+    #[cfg(test)]
+    trial::step();
     *saved = snapshot;
     Ok(())
 }
