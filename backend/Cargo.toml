@@ -17,7 +17,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "next", version = "=0.5.0", features = ["update"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.6.0", version = "=0.6.0", features = ["update"] }
 # float_roundtrip: a number from the panel or settings.json is read exactly; preserve_order: keys keep the file's order
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
@@ -27,7 +27,7 @@ nix = { version = "0.30", default-features = false, features = ["fs"] }
 
 [dev-dependencies]
 # dk::fs::fault
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "next", version = "=0.5.0", features = ["testing"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.6.0", version = "=0.6.0", features = ["testing"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [lints]
