@@ -6,15 +6,12 @@
 //! (tests/diff/x11/xprop, needs python3). The plugin starts as it does in Decky; then its monitor is stopped and the
 //! tests run the ticks themselves, so nothing depends on how long a tick takes to come.
 
-use std::os::unix::fs::PermissionsExt;
-
 use nix::fcntl::{Flock, FlockArg};
 use serde_json::json;
 
 use super::*;
 use crate::golden::EDIDS;
-use crate::state::PluginState;
-use crate::tests::{Scratch, builds};
+use crate::tests::{Machine, Scratch};
 use crate::x11::{ATOM_EDID_PATH, ATOM_IS_EXTERNAL, ATOM_LOOK_G22, ATOM_LOOK_PQ};
 
 const SDR: &str = ATOM_SDR_WIDENESS;
@@ -48,57 +45,23 @@ fn edid_bytes(index: usize) -> Vec<u8> {
         .collect()
 }
 
-/// A machine of its own for each test: gamescope's X server, its panel and the plugin's folders.
-struct Life {
-    dir: Scratch,
-    _alone: std::sync::MutexGuard<'static, ()>,
-}
-
-impl Drop for Life {
-    fn drop(&mut self) {
-        // the other tests start from a fresh plugin on the machine's own folders
-        *st() = PluginState::new();
-        *x11::SOCKETS.lock().unwrap() = None;
-        panel::DRM_SYSFS.lock().unwrap().clear();
-        SLEPT.store(0, Ordering::SeqCst);
-        x11::TIMEOUT_MS.store(3000, Ordering::SeqCst);
-    }
-}
+/// The machine of one test, with gamescope's X server and its panel.
+struct Life(Machine);
 
 impl Life {
     /// gamescope on :0 with somebody else's SDR value (0.4) and HDR look, on a panel with this EDID.
     fn new(name: &str, edid: usize) -> Self {
-        let alone = builds();
-        let dir = Scratch::new(name);
-        *st() = PluginState::new();
-        let life = Life { dir, _alone: alone };
-        for folder in ["settings", "sockets", "drm"] {
-            std::fs::create_dir_all(life.path(folder)).unwrap();
-        }
-        for (file, content) in [
-            ("fake", include_str!("../../../tests/diff/x11/xprop")),
-            ("xprop", FAILING),
-        ] {
-            std::fs::write(life.path(file), content).unwrap();
-            let mode = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(life.path(file), mode).unwrap();
-        }
+        let life = Life(Machine::new(name, FAILING));
         for (file, index) in [("wide", WIDE), ("rec709", REC709_PQ), ("edid", edid)] {
             std::fs::write(life.path(file), edid_bytes(index)).unwrap();
         }
-        std::fs::write(life.path("sockets/X0"), "").unwrap();
         std::fs::write(life.path("x11.json"), "{}").unwrap();
         life.server(":0", life.gamescope(0.4));
-        *x11::PROGRAM.lock().unwrap() = life.text_path("xprop");
-        *x11::SOCKETS.lock().unwrap() = Some(life.path("sockets"));
-        *panel::DRM_SYSFS.lock().unwrap() = life.text_path("drm");
-        effects::set_settings_dir(life.path("settings"));
-        set_settings_path(life.path("settings/settings.json"));
         life
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.dir.0.join(name)
+        self.0.path(name)
     }
 
     fn text_path(&self, name: &str) -> String {
@@ -164,8 +127,7 @@ impl Life {
     }
 
     fn saved(&self) -> Value {
-        serde_json::from_slice(&std::fs::read(self.path("settings/settings.json")).unwrap())
-            .unwrap()
+        self.0.json("settings/settings.json")
     }
 
     fn save(&self, values: Value) {

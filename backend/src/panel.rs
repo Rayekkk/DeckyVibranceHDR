@@ -12,7 +12,6 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::sync::Mutex;
 
 use dk::plugin::info;
 
@@ -23,15 +22,17 @@ use crate::x11::{self, ATOM_EDID_PATH, ATOM_IS_EXTERNAL, file_identity};
 
 const WIDE_GAMUT_RED_X: f64 = 0.650;
 const WIDE_GAMUT_RED_Y: f64 = 0.320;
-pub static DRM_SYSFS: Mutex<String> = Mutex::new(String::new());
+
+/// The tests' stand-in for the kernel's folder of display connectors, never the computer's own.
+#[cfg(test)]
+pub static DRM_SYSFS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 fn drm_sysfs() -> String {
-    let dir = DRM_SYSFS.lock().unwrap_or_else(|e| e.into_inner());
-    if dir.is_empty() {
-        "/sys/class/drm".to_owned()
-    } else {
-        dir.clone()
-    }
+    #[cfg(test)]
+    let dir = DRM_SYSFS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[cfg(not(test))]
+    let dir = "/sys/class/drm".to_owned();
+    dir
 }
 
 /// (external, cache key, EDID bytes or None)

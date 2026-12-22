@@ -155,7 +155,7 @@ async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Error> {
 
 /// Seconds of suspend the tests pretend have passed.
 #[cfg(test)]
-static SLEPT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static SLEPT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Seconds since boot, counting suspend (CLOCK_BOOTTIME, which /proc/uptime reads); the monotonic clock without it.
 fn boottime(fallback: Instant) -> f64 {

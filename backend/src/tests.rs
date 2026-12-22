@@ -19,6 +19,8 @@ use crate::golden::{EDIDS, LUTS, SDR_SPLIT, SETTINGS_JSON};
 use crate::lut::{self, Encoding};
 use crate::state::{PluginState, st};
 use crate::{About, REPOSITORY, edid, effects, lutfile, plugin, x11};
+#[cfg(target_os = "linux")]
+use crate::{control, panel};
 
 fn encoding(name: &str) -> Encoding {
     if name == "pq" {
@@ -572,12 +574,72 @@ fn calls_take_the_values_the_panel_sends() {
     *st() = PluginState::new();
 }
 
+#[cfg(target_os = "linux")]
+const XPROP: &str = include_str!("../../tests/diff/x11/xprop");
+
+/// A computer of its own for a test, so that nothing of the real one is read or changed: the stand-in for xprop (needs
+/// python3) with its X servers in x11.json, the folder of their sockets with that of :0, an empty one for the kernel's
+/// display connectors, and the plugin's settings folder. The plugin is as new in it, and afterwards.
+#[cfg(target_os = "linux")]
+pub struct Machine {
+    dir: Scratch,
+    _alone: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(target_os = "linux")]
+impl Machine {
+    /// `xprop` is what the plugin runs; the stand-in itself is "fake" beside it.
+    pub fn new(name: &str, xprop: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let machine = Machine {
+            _alone: builds(),
+            dir: Scratch::new(name),
+        };
+        for folder in ["settings", "sockets", "drm"] {
+            std::fs::create_dir(machine.path(folder)).unwrap();
+        }
+        for (file, content) in [("fake", XPROP), ("xprop", xprop)] {
+            std::fs::write(machine.path(file), content).unwrap();
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(machine.path(file), mode).unwrap();
+        }
+        std::fs::write(machine.path("sockets/X0"), "").unwrap();
+        let text = |name: &str| machine.path(name).to_string_lossy().into_owned();
+        *st() = PluginState::new();
+        *x11::PROGRAM.lock().unwrap() = text("xprop");
+        *x11::SOCKETS.lock().unwrap() = text("sockets");
+        *panel::DRM_SYSFS.lock().unwrap() = text("drm");
+        effects::set_settings_dir(machine.path("settings"));
+        control::set_settings_path(machine.path("settings/settings.json"));
+        machine
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.0.join(name)
+    }
+
+    pub fn json(&self, name: &str) -> Value {
+        serde_json::from_slice(&std::fs::read(self.path(name)).unwrap()).unwrap()
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Machine {
+    fn drop(&mut self) {
+        *st() = PluginState::new();
+        for stand_in in [&x11::PROGRAM, &x11::SOCKETS, &panel::DRM_SYSFS] {
+            stand_in.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+        control::SLEPT.store(0, std::sync::atomic::Ordering::SeqCst);
+        x11::TIMEOUT_MS.store(3000, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// The plugin's whole life against the stand-in xprop (tests/diff/x11/xprop, needs python3): start, SDR and HDR on,
 /// then the unload puts every atom back as it was. Linux only.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_screen_is_given_back_on_unload() {
-    use crate::control;
     use std::time::Duration;
 
     if std::process::Command::new("python3")
@@ -588,17 +650,10 @@ fn the_screen_is_given_back_on_unload() {
         eprintln!("python3 is missing: skipped");
         return;
     }
-    let _builds = builds();
-    let dir = Scratch::new("life");
+    let machine = Machine::new("life", XPROP);
     let leftover = ".hdr-look-0.cube.4194305.0123456789ab.tmp"; // a build killed in an earlier run
-    std::fs::create_dir_all(dir.0.join("settings")).unwrap();
-    std::fs::write(dir.0.join("settings").join(leftover), "x").unwrap();
-    let fake = dir.0.join("xprop");
-    std::fs::write(&fake, include_str!("../../tests/diff/x11/xprop")).unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    let leftover = machine.path("settings").join(leftover);
+    std::fs::write(&leftover, "x").unwrap();
     let baseline = (-1.0f64 as f32).to_bits(); // gamescope's own "unset", there before the plugin
     let atoms = json!({
         "GAMESCOPE_FOCUSED_APP": ["CARDINAL", "0"],
@@ -607,13 +662,8 @@ fn the_screen_is_given_back_on_unload() {
         "GAMESCOPE_COLOR_LOOK_PQ": ["UTF8_STRING", "\"/usr/share/gamescope/looks/theirs.cube\""],
     });
     let servers = json!({":0": atoms, ":1": atoms});
-    std::fs::write(dir.0.join("x11.json"), servers.to_string()).unwrap();
-    *x11::PROGRAM.lock().unwrap() = fake.to_string_lossy().into_owned();
-    effects::set_settings_dir(dir.0.join("settings"));
-    control::set_settings_path(dir.0.join("settings/settings.json"));
-    let read = || -> Value {
-        serde_json::from_slice(&std::fs::read(dir.0.join("x11.json")).unwrap()).unwrap()
-    };
+    std::fs::write(machine.path("x11.json"), servers.to_string()).unwrap();
+    let read = || machine.json("x11.json");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -627,7 +677,7 @@ fn the_screen_is_given_back_on_unload() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert_eq!(st().public["reason"], "ready");
-        assert!(!dir.0.join("settings").join(leftover).exists());
+        assert!(!leftover.exists());
         let state = control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
         assert_eq!(state["state"]["sdr_applied"], true);
         let display = x11::display();
@@ -642,14 +692,10 @@ fn the_screen_is_given_back_on_unload() {
         assert_eq!(st().public["hdr_applied"], true, "{:?}", st().public);
         let look = read()[&display]["GAMESCOPE_COLOR_LOOK_PQ"][1].clone();
         assert!(
-            // either of the two files: which one depends on the tests before this one
             look.as_str().unwrap().contains("/settings/hdr-look-"),
             "{look}"
         );
-        let saved = || -> Value {
-            let data = std::fs::read(dir.0.join("settings/settings.json")).unwrap();
-            serde_json::from_slice::<Value>(&data).unwrap()["sdr_saturation"].clone()
-        };
+        let saved = || machine.json("settings/settings.json")["sdr_saturation"].clone();
         for step in [1.5, 1.6, 1.7] {
             control::set_sdr_saturation((step,)).await.unwrap();
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -663,13 +709,10 @@ fn the_screen_is_given_back_on_unload() {
     let after = read();
     assert_eq!(after[":0"], atoms, "every atom as the plugin found it");
     assert_eq!(after[":1"], atoms);
-    let left = names(&dir.0.join("settings"));
+    let left = names(&machine.path("settings"));
     assert!(!left.iter().any(|n| n.contains(".cube")), "{left:?}");
-    let saved: Value =
-        serde_json::from_slice(&std::fs::read(dir.0.join("settings/settings.json")).unwrap())
-            .unwrap();
     assert_eq!(
-        saved,
+        machine.json("settings/settings.json"),
         json!({"sdr_enabled": true, "hdr_enabled": true, "sdr_saturation": 1.7, "hdr_saturation": 1.3})
     );
 }
@@ -690,8 +733,6 @@ where
     A: Future<Output = ()>,
     B: Future<Output = ()> + 'static,
 {
-    use crate::control;
-    use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
 
     if std::process::Command::new("python3")
@@ -702,9 +743,6 @@ where
         eprintln!("python3 is missing: skipped");
         return None;
     }
-    let _builds = builds();
-    let dir = Scratch::new(name);
-    std::fs::create_dir_all(dir.0.join("settings")).unwrap();
     let wrapper = if sleep_before {
         format!(
             "#!/bin/sh\nhere=$(dirname \"$0\")\nif [ -f \"$here/slow\" ]; then\n    case \"$*\" in *\"$(cat \"$here/slow\")\"*) touch \"$here/hit\"; sleep {delay_s} ;; esac\nfi\n\"$here/fake\" \"$@\"\n"
@@ -714,19 +752,9 @@ where
             "#!/bin/sh\nhere=$(dirname \"$0\")\n\"$here/fake\" \"$@\" || exit\nif [ -f \"$here/slow\" ]; then\n    case \"$*\" in *\"$(cat \"$here/slow\")\"*) touch \"$here/hit\"; sleep {delay_s} ;; esac\nfi\n"
         )
     };
-    for (file, text) in [
-        ("fake", include_str!("../../tests/diff/x11/xprop")),
-        ("xprop", wrapper.as_str()),
-    ] {
-        std::fs::write(dir.0.join(file), text).unwrap();
-        let mode = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(dir.0.join(file), mode).unwrap();
-    }
+    let machine = Machine::new(name, &wrapper);
     let servers = json!({":0": theirs()});
-    std::fs::write(dir.0.join("x11.json"), servers.to_string()).unwrap();
-    *x11::PROGRAM.lock().unwrap() = dir.0.join("xprop").to_string_lossy().into_owned();
-    effects::set_settings_dir(dir.0.join("settings"));
-    control::set_settings_path(dir.0.join("settings/settings.json"));
+    std::fs::write(machine.path("x11.json"), servers.to_string()).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -744,10 +772,10 @@ where
         control::main().await;
         until("ready", &|| st().public["ready"] == true).await;
         before().await;
-        std::fs::write(dir.0.join("slow"), slow).unwrap();
+        std::fs::write(machine.path("slow"), slow).unwrap();
         let change = tokio::task::spawn_local(change());
-        until("the slow xprop", &|| dir.0.join("hit").exists()).await;
-        std::fs::remove_file(dir.0.join("slow")).unwrap();
+        until("the slow xprop", &|| machine.path("hit").exists()).await;
+        std::fs::remove_file(machine.path("slow")).unwrap();
         control::unload().await;
         if sleep_before {
             let _ = change.await;
@@ -755,10 +783,9 @@ where
             change.abort(); // the process ends here
         }
     });
-    let json = |path: &str| serde_json::from_slice(&std::fs::read(dir.0.join(path)).unwrap());
     Some((
-        json("x11.json").unwrap(),
-        json("settings/settings.json").unwrap(),
+        machine.json("x11.json"),
+        machine.json("settings/settings.json"),
     ))
 }
 
@@ -776,8 +803,6 @@ fn theirs() -> Value {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_stop_during_the_first_look_gives_the_old_look_back() {
-    use crate::control;
-
     let stopped = stopped_during(
         "stop-look",
         "-set GAMESCOPE_COLOR_LOOK_PQ",
@@ -796,8 +821,6 @@ fn a_stop_during_the_first_look_gives_the_old_look_back() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
-    use crate::control;
-
     let stopped = stopped_during(
         "stop-game",
         "-root GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS",
@@ -826,8 +849,6 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_stop_during_an_in_flight_sdr_rpc_waits_and_restores_the_atom() {
-    use crate::control;
-
     // 0.15s delay BEFORE fake xprop writes the atom fits inside UNLOAD_XPROP_TIMEOUT_MS (250ms),
     // so unload() must wait for MUTATION and restore the atom after the in-flight RPC finishes;
     // without waiting, the delayed write would land after restore and leave saturation set.

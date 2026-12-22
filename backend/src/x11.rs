@@ -25,7 +25,6 @@ pub const ATOM_LOOK_G22: &str = "GAMESCOPE_COLOR_LOOK_G22";
 pub const ATOM_EDID_PATH: &str = "GAMESCOPE_DISPLAY_EDID_PATH";
 pub const ATOM_IS_EXTERNAL: &str = "GAMESCOPE_DISPLAY_IS_EXTERNAL";
 
-const SOCKET_DIR: &str = "/tmp/.X11-unix";
 const FALLBACK: [&str; 2] = [":0", ":1"];
 
 /// The server in use and every server found, both replaced by `pick_display`; scans in a row that found gamescope
@@ -45,20 +44,20 @@ static SERVERS: Mutex<Servers> = Mutex::new(Servers {
 /// How long one xprop may take; the plugin shortens it while unloading.
 pub static TIMEOUT_MS: AtomicU64 = AtomicU64::new(3000);
 
-/// xprop's path; the tests put a stand-in here.
+/// The tests' stand-in for xprop. Without one they have no xprop at all, never the computer's own.
 #[cfg(test)]
 pub static PROGRAM: Mutex<String> = Mutex::new(String::new());
 
-/// The folder of the X servers' sockets; the tests put their own here.
+/// The tests' stand-in for the folder of the X servers' sockets, never the computer's own.
 #[cfg(test)]
-pub static SOCKETS: Mutex<Option<PathBuf>> = Mutex::new(None);
+pub static SOCKETS: Mutex<String> = Mutex::new(String::new());
 
 fn socket_dir() -> PathBuf {
     #[cfg(test)]
-    if let Some(dir) = &*SOCKETS.lock().unwrap_or_else(|e| e.into_inner()) {
-        return dir.clone();
-    }
-    PathBuf::from(SOCKET_DIR)
+    let dir = SOCKETS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[cfg(not(test))]
+    let dir = "/tmp/.X11-unix";
+    PathBuf::from(dir)
 }
 
 fn servers() -> std::sync::MutexGuard<'static, Servers> {
@@ -84,15 +83,14 @@ fn displays() -> Vec<String> {
     }
 }
 
+#[cfg(test)]
 fn program() -> String {
-    #[cfg(test)]
-    {
-        let program = PROGRAM.lock().unwrap_or_else(|e| e.into_inner());
-        if !program.is_empty() {
-            return program.clone();
-        }
-    }
-    // The host's own xprop under an emulator: an emulated one is slow, or missing.
+    PROGRAM.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The host's own xprop under an emulator: an emulated one is slow, or missing.
+#[cfg(not(test))]
+fn program() -> String {
     match process::emulated() {
         true => process::host_path("/usr/bin/xprop"),
         false => "xprop".to_owned(),
