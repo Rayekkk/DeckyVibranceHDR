@@ -178,9 +178,9 @@ test('a refused or failed change is toasted and the backend state shown', async 
   const h = await open({ sdr_saturation: 1.5 });
   sliders(h.render())[0].props.onChange(9);
   await settle();
-  h.respond('set_sdr_saturation', { ok: false, error: 'saturation must be a finite number', state: { ...baseState, sdr_saturation: 1.5 } });
+  h.respond('set_sdr_saturation', { ok: false, error: 'settings have not loaded; retry after startup', state: { ...baseState, sdr_saturation: 1.5 } });
   await settle();
-  assert.deepEqual(h.toasts.map(t => [t.title, t.body]), [['Decky Vibrance HDR', 'saturation must be a finite number']]);
+  assert.deepEqual(h.toasts.map(t => [t.title, t.body]), [['Decky Vibrance HDR', 'settings have not loaded; retry after startup']]);
   assert.equal(fields(h.render(), 'Now')[0].props.children, '150%');
   sliders(h.render())[0].props.onChange(1.6);
   await settle();
@@ -194,10 +194,10 @@ test('a refused change says why under its control until that control is used aga
   const refusal = node => all(node).find(n => n.props?.role === 'alert')?.props.children;
   sliders(h.render())[0].props.onChange(9);
   await settle();
-  h.respond('set_sdr_saturation', { ok: false, error: 'saturation must be a finite number', state: { ...baseState, sdr_saturation: 1.5 } });
+  h.respond('set_sdr_saturation', { ok: false, error: 'settings have not loaded; retry after startup', state: { ...baseState, sdr_saturation: 1.5 } });
   await settle();
   let tree = h.render();
-  assert.equal(refusal(sliders(tree)[0]), 'saturation must be a finite number');
+  assert.equal(refusal(sliders(tree)[0]), 'settings have not loaded; retry after startup');
   assert.equal(sliders(tree)[0].props.description.props.children[0],
     '100% is neutral; higher values make colors more saturated.', 'the usual description stays above it');
   assert.deepEqual([refusal(sliders(tree)[1]), ...toggles(tree).map(refusal)], [undefined, undefined, undefined],
@@ -205,11 +205,11 @@ test('a refused change says why under its control until that control is used aga
 
   toggles(tree)[1].props.onChange(false);
   await settle();
-  h.respond('set_hdr_enabled', { ok: false, error: 'enabled must be a boolean', state: baseState });
+  h.respond('set_hdr_enabled', { ok: false, error: 'that change was refused', state: baseState });
   await settle();
   tree = h.render();
-  assert.equal(refusal(toggles(tree)[1]), 'enabled must be a boolean');
-  assert.equal(refusal(sliders(tree)[0]), 'saturation must be a finite number', 'another control keeps its text');
+  assert.equal(refusal(toggles(tree)[1]), 'that change was refused');
+  assert.equal(refusal(sliders(tree)[0]), 'settings have not loaded; retry after startup', 'another control keeps its text');
 
   all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Back to defaults').props.onClick();
   await settle();
