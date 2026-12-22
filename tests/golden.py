@@ -12,7 +12,6 @@ settings file as dk_fs writes it. Linux (WSL) only: the floats must come from gl
 """
 import hashlib
 import os
-import struct
 import sys
 import tempfile
 
