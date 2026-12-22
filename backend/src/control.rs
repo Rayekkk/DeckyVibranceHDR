@@ -24,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::task::Poll;
 use std::time::Duration;
 
 use dk::Error;
@@ -129,12 +128,7 @@ fn sched() -> std::sync::MutexGuard<'static, Sched> {
 
 /// What `work` gives; None when it panicked (the log has its file and line), so that what comes after still runs.
 async fn caught<T>(work: impl Future<Output = T>) -> Option<T> {
-    let mut work = std::pin::pin!(work);
-    std::future::poll_fn(|cx| {
-        let polled = std::panic::AssertUnwindSafe(|| work.as_mut().poll(cx));
-        std::panic::catch_unwind(polled).map_or(Poll::Ready(None), |poll| poll.map(Some))
-    })
-    .await
+    dk::caught_async(async { Ok(work.await) }).await.ok()
 }
 
 fn secs(s: f64) -> Duration {
