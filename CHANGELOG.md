@@ -2,7 +2,7 @@
 
 All notable changes to Decky Vibrance HDR, newest first.
 
-## [Unreleased]
+## [2.0.0] - Unreleased
 
 ### ✨ Added
 
@@ -10,23 +10,23 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 ### 🔧 Changed
 
-- **Panel:** the message of an unexpected error no longer names an internal error type.
+**Colors**
 
-### 🐛 Fixed
+- HDR, and SDR above 200% on standard screens, follow a slider sooner once it stops.
 
-- **Colors:** after an internal error the panel no longer stays on "Preparing the colors…", and the monitor keeps running.
-- **Settings:** a change broken off by an internal error is saved as the panel shows it.
-- **Settings:** entries of a game in `settings.json` that this version does not know are kept until the game is forgotten.
+**Settings**
 
-## [2.0.0] - 2026-12-15
+- A moving slider is saved once, when it stops, instead of on almost every step.
 
-### 🔧 Changed
+**Panel**
 
-- **Plugin:** the license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
-- **Plugin:** the backend is a native program instead of Python. Settings, the colours on screen and every function
-  in the panel stay as they were.
-- **Colors:** HDR, and SDR above 200% on standard screens, follow a slider sooner once it stops.
-- **Settings:** a moving slider is saved once, when it stops, instead of on almost every step.
+- The message of an unexpected error no longer names an internal error type.
+
+**Plugin**
+
+- The license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
+- The backend is a native program instead of Python. Settings, the colours on screen and every function in the panel
+  stay as they were.
 
 ### 🐛 Fixed
 
@@ -34,6 +34,7 @@ All notable changes to Decky Vibrance HDR, newest first.
   colors on screen until gamescope restarted.
 - **Games:** stopping the plugin, for example with the console, just as a game started or ended could mix up the
   everyday settings and the game's own.
+- **Settings:** entries of a game in `settings.json` that this version does not know are kept until the game is forgotten.
 - **Plugin:** a color table of about 1 MB left by an interrupted build is removed at the next start and when the plugin
   is uninstalled.
 
