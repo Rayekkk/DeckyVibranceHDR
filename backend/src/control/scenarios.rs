@@ -689,6 +689,73 @@ fn a_value_set_while_sdr_is_off_comes_back_after_a_game() {
     });
 }
 
+/// What the plugin does not know in a game's own settings outlives every save, and goes only with the game.
+#[test]
+fn unknown_keys_of_a_game_stay_until_it_is_forgotten() {
+    let life = Life::new("game-unknown", WIDE);
+    let (first, second) = (json!({"a": [1, 1.0, null]}), json!("x"));
+    life.save(json!({"games": {
+        "42": {"name": "Game", "sdr_saturation": 1.5, "later": first},
+        "43": {"name": "Other", "later": second},
+    }}));
+    let kept = |after: &str| {
+        let games = &life.saved()["games"];
+        assert_eq!(games["42"]["later"], first, "{after}: {games}");
+        assert_eq!(games["43"]["later"], second, "{after}: {games}");
+    };
+    life.run(async {
+        start().await;
+        kept("the start");
+        play("42").await;
+        settle().await;
+        kept("the game's start");
+        sdr_to(2.2).await;
+        assert_eq!(life.saved()["games"]["42"]["sdr_saturation"], 2.2);
+        kept("a slider");
+        sdr_on(2.0).await;
+        hdr_on(1.3).await;
+        assert_eq!(life.saved()["games"]["42"]["hdr_enabled"], true);
+        kept("the switches");
+        both_off().await;
+        kept("the switches off");
+        own(true, "42").await.unwrap(); // on already
+        settle().await;
+        kept("own settings again");
+        reset(()).await.unwrap();
+        settle().await;
+        kept("reset");
+
+        play("44").await;
+        own(true, "44").await.unwrap();
+        settle().await;
+        assert!(life.saved()["games"]["44"].is_object());
+        kept("another game's own settings");
+        own(false, "44").await.unwrap();
+        settle().await;
+        assert!(life.saved()["games"].get("44").is_none());
+        kept("another game's own settings off");
+        play("").await;
+        sdr_to(1.8).await;
+        kept("an everyday slider");
+
+        unload().await;
+        *st() = PluginState::new();
+        start().await;
+        play("42").await;
+        sdr_to(2.4).await;
+        assert_eq!(life.saved()["games"]["42"]["sdr_saturation"], 2.4);
+        kept("a restart");
+
+        forget("43").await.unwrap();
+        own(false, "42").await.unwrap();
+        settle().await;
+        assert_eq!(life.saved()["games"], json!({}));
+        own(true, "42").await.unwrap();
+        settle().await;
+        assert!(life.saved()["games"]["42"].get("later").is_none());
+    });
+}
+
 #[test]
 fn game_changes_that_make_no_sense_are_refused() {
     let life = Life::new("refusals", WIDE);

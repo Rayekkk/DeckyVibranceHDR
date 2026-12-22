@@ -39,5 +39,7 @@ Differences that are not a fault:
   Details are in the Decky log.` without a state. 1.4.0 refused wrong types with the state (`enabled must be a boolean`,
   `saturation must be a finite number`), took a number as a game's name for no name, and its answer to a wrong number, as
   to every unexpected error, also named the Python exception.
+- Keys the plugin does not know in a game's own settings stay in settings.json, after the known ones, until the game is
+  forgotten; 1.4.0 dropped them at the first save. `saved` therefore differs in `note` of game `42`, and only there.
 - The ASCII separators U+001C to U+001F in a game's name stay as they are; 1.4.0 took them for spaces. None was found
   among the names of a Steam library.

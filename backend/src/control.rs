@@ -227,6 +227,10 @@ fn saved_games(saved: &Map<String, Value>) -> Map<String, Value> {
             for key in KEYS {
                 entry.insert(key.into(), setting(key, game));
             }
+            // what the plugin does not know (a newer version's) stays, after the settings
+            for (key, value) in game {
+                entry.entry(key).or_insert_with(|| value.clone());
+            }
             kept.insert(appid.clone(), Value::Object(entry));
         }
     }

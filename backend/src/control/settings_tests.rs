@@ -120,7 +120,9 @@ fn entry() -> impl Strategy<Value = Entry> {
     let game = || {
         (name(), settings()).prop_map(|((name, tidy), (mut held, mut read))| {
             held.extend(name.map(|n| ("name".to_owned(), n)));
-            held.insert("later".into(), json!({"unknown": true}));
+            for game in [&mut held, &mut read] {
+                game.insert("later".into(), json!({"unknown": [1, 1.0]}));
+            }
             read.extend(tidy.map(|n| ("name".to_owned(), json!(n))));
             (Value::Object(held), read)
         })
@@ -362,13 +364,21 @@ fn settings_of_every_release_and_by_hand_are_kept() {
     for (held, after) in [
         (v1_0, v1_3.clone()),
         (v1_3.clone(), v1_3),
-        (v1_4.clone(), v1_4),
+        (v1_4.clone(), v1_4.clone()),
         (order("2", "1"), order("2.0", "1.0")),
         (order("2.0", "1.0"), order("2.0", "1.0")),
         (order("25e-1", "1.30"), order("2.5", "1.3")),
         (order("400", "-1"), order("3.0", "1.0")),
         (order("0.99", "1e300"), order("1.0", "1.5")),
         (order("\"2.5\"", "true"), order("1.0", "1.0")),
+        // a key the plugin does not know in a game: kept as it is, after the settings
+        (
+            v1_4.replace("\"name\"", "\"mine\": [2, 2.0], \"name\""),
+            v1_4.replace(
+                "1.2\n  }",
+                "1.2,\n   \"mine\": [\n    2,\n    2.0\n   ]\n  }",
+            ),
+        ),
         (
             "{\"mine\": [1, 1.0], \"sdr_enabled\": true, \"hdr_saturation\": 1.4}".to_owned(),
             now(
