@@ -337,3 +337,53 @@ fn a_file_over_the_size_limit_is_damaged() {
         );
     }
 }
+
+/// settings.json as each release wrote it, and some as people write them: what is read, and the file after a save.
+#[test]
+fn settings_of_every_release_and_by_hand_are_kept() {
+    let _builds = builds();
+    let dir = Scratch::new("releases");
+    let path = dir.0.join("settings.json");
+    // 1.3.0 and later: one space, a newline at the end; also what is written now
+    let now = |values: &str| format!("{{\n {values}\n}}\n");
+    let values = "\"sdr_enabled\": true,\n \"hdr_enabled\": true,\n \"sdr_saturation\": 2.45,\n \"hdr_saturation\": 1.2";
+    let v1_3 = now(values);
+    let v1_4 = now(&format!(
+        "{values},\n \"games\": {{\n  \"1091500\": {{\n   \"name\": \"Cyberpunk 2077\",\n   \"sdr_enabled\": true,\n   \
+         \"hdr_enabled\": false,\n   \"sdr_saturation\": 1.7,\n   \"hdr_saturation\": 1.2\n  }}\n }}"
+    ));
+    // 1.0.0 to 1.2.0: Decky's own format
+    let v1_0 = v1_3.replace("\n \"", "\n    \"").trim_end().to_owned();
+    let order = |sdr: &str, hdr: &str| {
+        now(&format!(
+            "\"sdr_saturation\": {sdr},\n \"hdr_saturation\": {hdr},\n \"sdr_enabled\": true,\n \"hdr_enabled\": false"
+        ))
+    };
+    for (held, after) in [
+        (v1_0, v1_3.clone()),
+        (v1_3.clone(), v1_3),
+        (v1_4.clone(), v1_4),
+        (order("2", "1"), order("2.0", "1.0")),
+        (order("2.0", "1.0"), order("2.0", "1.0")),
+        (order("25e-1", "1.30"), order("2.5", "1.3")),
+        (order("400", "-1"), order("3.0", "1.0")),
+        (order("0.99", "1e300"), order("1.0", "1.5")),
+        (order("\"2.5\"", "true"), order("1.0", "1.0")),
+        (
+            "{\"mine\": [1, 1.0], \"sdr_enabled\": true, \"hdr_saturation\": 1.4}".to_owned(),
+            now(
+                "\"mine\": [\n  1,\n  1.0\n ],\n \"sdr_enabled\": true,\n \"hdr_saturation\": 1.4,\n \
+                 \"hdr_enabled\": false,\n \"sdr_saturation\": 1.0",
+            ),
+        ),
+    ] {
+        std::fs::write(&path, &held).unwrap();
+        assert_eq!(lutfile::load_settings(&path).unwrap(), "", "{held}");
+        let mut values = taken(&lutfile::saved());
+        if !held.contains("games") {
+            assert_eq!(values.shift_remove("games"), Some(json!({})));
+        }
+        lutfile::write_settings(&mut lutfile::saved(), &path, values).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), after, "{held}");
+    }
+}
