@@ -36,7 +36,7 @@ use std::rc::Rc;
 
 use dk::plugin::{Plugin, info};
 use dk::rpc::{Boundary, Ready, TypedMethods, on};
-use dk::update::{Config, Updates};
+use dk::update::{Channel, Config, Updates};
 use serde_json::{Value, json};
 
 use state::{LOG, st};
@@ -58,15 +58,15 @@ impl About {
         Ok(json!({"ok": true, "version": self.version, "home": self.home}))
     }
 
-    async fn check_for_updates(self: Rc<Self>, (): ()) -> Result<Value, dk::Error> {
-        Ok(self.updates.check(true).await)
+    async fn check_for_updates(self: Rc<Self>, (channel,): (Channel,)) -> Result<Value, dk::Error> {
+        Ok(self.updates.check_in(channel, true).await)
     }
 
     async fn perform_update(
         self: Rc<Self>,
-        (expected_version,): (String,),
+        (expected_version, channel): (String, Channel),
     ) -> Result<Value, dk::Error> {
-        Ok(self.updates.download(&expected_version).await)
+        Ok(self.updates.download_from(channel, &expected_version).await)
     }
 }
 
@@ -88,14 +88,14 @@ fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
             &rpc,
             "check_for_updates",
             &[],
-            &[],
+            &[("channel", json!("stable"))],
             on(&about, About::check_for_updates),
         )
         .rpc(
             &rpc,
             "perform_update",
             &["expected_version"],
-            &[],
+            &[("channel", json!("stable"))],
             on(&about, About::perform_update),
         )
         .rpc(

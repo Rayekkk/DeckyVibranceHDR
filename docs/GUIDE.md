@@ -168,6 +168,10 @@ Checks and downloads continue if you leave the panel. Reopening shows the pendin
 operation, result or error without starting another request. You can also download
 and install the release ZIP manually. The updater offers published releases.
 
+**Update channel** says which versions are offered: **Stable**, the default, only full releases; **Beta** also test
+versions such as `2.1.0-pre.1` before their full release. Back on **Stable** you keep the installed version until a
+newer full release is out.
+
 ### Uninstalling
 
 Press **Back to defaults** first, then remove the plugin in **Decky Settings → Plugins**. Decky Loader can stop a

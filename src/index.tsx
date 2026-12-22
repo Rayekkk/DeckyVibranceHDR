@@ -14,7 +14,7 @@ import {
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useEffect, useState } from "react";
-import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
+import { AboutPage, UpdateChannel, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { Result, settle } from "@rayek/deckykit/frontend/result";
 import { ActionButton, colors, confirmAction, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "@rayek/deckykit/frontend/ui";
 import { createWriteQueue } from "@rayek/deckykit/frontend/writeQueue";
@@ -72,8 +72,8 @@ const forgetGame = callable<[string], Result<State>>("forget_game");
 const GAME_POLL_MS = 2000;
 const FORGET = "Its own SDR and HDR settings are deleted. The game uses your everyday settings again.";
 const getVersion = callable<[], Result<never> & { version?: string; home?: string }>("get_version");
-const checkForUpdates = callable<[], UpdateCheck>("check_for_updates");
-const performUpdate = callable<[string], UpdateDownload>("perform_update");
+const checkForUpdates = callable<[channel?: UpdateChannel], UpdateCheck>("check_for_updates");
+const performUpdate = callable<[version: string, channel?: UpdateChannel], UpdateDownload>("perform_update");
 
 /** Shown while a write has not answered; the backend may still be working. */
 const WRITE_PENDING = "Backend write is still pending; waiting for its result";
@@ -96,7 +96,7 @@ const connectionLabel = (message: string) =>
 const queue = createWriteQueue<State>(getState,
   { onError: result => notify(NAME, result.error || "Unknown error") });
 // Like the queue, a check or download outlives the panel; a reopened one shows its progress.
-const updates = new UpdateController({ check: checkForUpdates, download: performUpdate }, "deckyvibrancehdr");
+const updates = new UpdateController({ check: checkForUpdates, download: performUpdate, channels: true }, "deckyvibrancehdr");
 
 // The installed version and the home folder (for ~/ paths) are read once; a failed read is tried again by a later
 // opening, and a reopened panel shares the read in flight.

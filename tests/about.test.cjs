@@ -5,7 +5,7 @@
 // DeckyKit-RS's about.tsx, tested there; here: the wiring to this plugin's RPCs, version, home folder and navigation.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { harness, all, settle } = require('./frontend_harness.cjs');
+const { harness, all, find, settle } = require('./frontend_harness.cjs');
 
 const state = { ready: true, reason: 'ready', sdr_enabled: false, hdr_enabled: false, sdr_saturation: 1,
   hdr_saturation: 1, sdr_applied: false, sdr_look_applied: false, hdr_applied: false, hdr_applied_saturation: null,
@@ -72,12 +72,31 @@ test('the updater uses this plugin\'s RPCs and stops when the plugin unloads', a
   await updates.run('check');
   await updates.run('download', '2.0.0');
   assert.deepEqual(h.calls.filter(c => c.name.includes('update')).map(c => [c.name, ...c.args]),
-    [['check_for_updates'], ['perform_update', '2.0.0']]);
+    [['check_for_updates', 'stable'], ['perform_update', '2.0.0', 'stable']]);
   assert.equal(updates.getSnapshot().download.version, '2.0.0');
 
   h.exports.default().onDismount();
   await updates.run('check');
   assert.equal(asked(h, 'check_for_updates'), 1, 'nothing starts after unload');
+});
+
+test('the update channel chosen in About goes with every check and download', async () => {
+  const h = harness({ responses: { get_state: { ok: true, state }, get_version: VERSION, perform_update: { ok: false, error: 'The disk is full.' },
+    check_for_updates: channel => ({ ok: true, current_version: '1.2.0', latest_version: channel === 'beta' ? '2.1.0-pre.1' : '2.0.0',
+      update_available: true, download_available: true }) } });
+  const update = version => all(h.render()).find(n => n.type === 'ButtonItem' && n.props.children === `Update to ${version}`).props.onClick();
+  h.exports.default();  // looks for updates by itself
+  h.render();
+  await settle();
+  find(h.render(), 'Field', 'About').props.onActivate();
+  update('2.0.0');
+  await settle();
+  find(h.render(), 'DropdownItem', 'Update channel').props.onChange({ data: 'beta' });
+  await settle();
+  update('2.1.0-pre.1');
+  await settle();
+  assert.deepEqual(h.calls.filter(c => c.name.includes('update')).map(c => [c.name, ...c.args]), [['check_for_updates', 'stable'],
+    ['perform_update', '2.0.0', 'stable'], ['check_for_updates', 'beta'], ['perform_update', '2.1.0-pre.1', 'beta']]);
 });
 
 test('the installed version is read once, shared while in flight and retried after a failure', async () => {
