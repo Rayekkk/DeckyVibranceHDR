@@ -133,71 +133,9 @@
    "sleep": 2
   },
   {
-   "call": "set_sdr_enabled"
-  },
-  {
-   "call": "set_sdr_enabled",
-   "args": [
-    "yes"
-   ]
-  },
-  {
-   "call": "set_sdr_enabled",
-   "args": [
-    true,
-    "x"
-   ]
-  },
-  {
-   "call": "set_sdr_enabled",
-   "args": [
-    true,
-    null,
-    1
-   ]
-  },
-  {
-   "call": "set_hdr_enabled",
-   "args": [
-    1
-   ]
-  },
-  {
-   "call": "set_sdr_saturation",
-   "args": [
-    "x"
-   ]
-  },
-  {
-   "call": "set_sdr_saturation",
-   "args": [
-    true
-   ]
-  },
-  {
-   "call": "set_sdr_saturation",
-   "args": [
-    null
-   ]
-  },
-  {
-   "call": "set_hdr_saturation",
-   "args": [
-    [
-     1
-    ]
-   ]
-  },
-  {
    "call": "set_hdr_saturation",
    "args": [
     1e+308
-   ]
-  },
-  {
-   "call": "set_game",
-   "args": [
-    5
    ]
   },
   {
@@ -213,9 +151,6 @@
    ]
   },
   {
-   "call": "set_game"
-  },
-  {
    "call": "set_own_settings",
    "args": [
     true,
@@ -223,44 +158,10 @@
    ]
   },
   {
-   "call": "set_own_settings",
-   "args": [
-    "on",
-    "1"
-   ]
-  },
-  {
    "call": "forget_game",
    "args": [
     "42"
    ]
-  },
-  {
-   "call": "forget_game",
-   "args": [
-    42
-   ]
-  },
-  {
-   "call": "get_state",
-   "args": [
-    1
-   ]
-  },
-  {
-   "call": "reset",
-   "args": [
-    1
-   ]
-  },
-  {
-   "call": "get_version",
-   "args": [
-    "x"
-   ]
-  },
-  {
-   "call": "perform_update"
   },
   {
    "sleep": 0.5
@@ -420,12 +321,6 @@
    "call": "perform_update",
    "args": [
     "0.0.1"
-   ]
-  },
-  {
-   "call": "check_for_updates",
-   "args": [
-    1
    ]
   },
   {

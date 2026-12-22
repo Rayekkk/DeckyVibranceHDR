@@ -1,0 +1,5 @@
+{"mine": [1, 1.0, {"a": null}], "sdr_enabled": true, "sdr_saturation": 2, "hdr_saturation": 13e-1,
+ "games": {
+  "42": {"name": " Two\u0085 words ", "sdr_enabled": true, "sdr_saturation": 7, "hdr_enabled": true, "hdr_saturation": 1, "note": "x"},
+  "042": {"name": "no id"}, "7": 5,
+  "9": {"sdr_saturation": -1, "hdr_saturation": 1.45, "hdr_enabled": true, "sdr_enabled": "on"}}}

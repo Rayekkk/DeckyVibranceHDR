@@ -12,11 +12,14 @@ python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /t
 
 gamescope is `x11/xprop`, a stand-in that keeps the root properties of `:0` and `:1` in `~/.fake-x11.json` (from the
 case's home) and logs each write. `sockets/` stands in for `/tmp/.X11-unix`, and `drm-oled/` (wide gamut, PQ) and
-`drm-lcd/` (standard gamut, no HDR) for the kernel's panel EDID in `/sys/class/drm`. `main`, `standard` and
-`external` wait about 20 s first, so that both backends finish settling and putting the properties back after start.
+`drm-lcd/` (standard gamut, no HDR) for the kernel's panel EDID in `/sys/class/drm`. `main`, `saved`, `standard`
+and `external` wait about 20 s first, so that both backends finish settling and putting the properties back after start.
 
-- `main`: every method, default and extra arguments, wrong types, refusals, SDR and HDR slider steps with their colour
-  tables, a game with its own settings, the game changing, forgetting it, reset, update checks, then unload.
+- `main`: every method, with and without the optional arguments, refusals, SDR and HDR slider steps with their colour
+  tables, a game with its own settings, the game changing, forgetting it, reset, update checks, then unload. Arguments
+  of a wrong type or number are in the Rust tests: the answers differ on purpose.
+- `saved`: a settings.json written by hand: `2` and `13e-1`, values out of range, missing fields, keys the plugin does
+  not know, damaged games; then a slider step and three game changes.
 - `standard`: a standard-gamut panel where another program set the SDR look first: the colour table above 200 %, and
   what is put back when SDR is turned off and at unload.
 - `external`: an external display, where nothing is written.
@@ -32,3 +35,9 @@ Differences that are not a fault:
   (every 4 s) came between a slider step and its own write 50 ms later. Both backends do this; run the case again.
 - The slider timings differ on purpose: a colour table is built 0.2 s after the last step (1.4.0: 0.25 s), settings are
   saved 0.2 s after it (1.4.0: 0.05 s). The steps wait longer than either.
+- A call with arguments of a wrong type or a wrong number of them, which the panel never sends, gets `Unexpected error.
+  Details are in the Decky log.` without a state. 1.4.0 refused wrong types with the state (`enabled must be a boolean`,
+  `saturation must be a finite number`), took a number as a game's name for no name, and its answer to a wrong number, as
+  to every unexpected error, also named the Python exception.
+- The ASCII separators U+001C to U+001F in a game's name stay as they are; 1.4.0 took them for spaces. None was found
+  among the names of a Steam library.
