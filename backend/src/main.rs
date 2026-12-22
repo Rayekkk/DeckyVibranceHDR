@@ -76,13 +76,7 @@ fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
         .state(|| async { Ok(Value::Object(st().public.clone())) });
     let (boot, end, removed) = (about.clone(), about.clone(), about.clone());
     Plugin::new()
-        .rpc(
-            &rpc,
-            "get_state",
-            &[],
-            &[],
-            on(&about, |_, args| control::get_state(args)),
-        )
+        .rpc(&rpc, "get_state", &[], &[], control::get_state)
         .rpc(
             &rpc,
             "get_version",
@@ -109,57 +103,45 @@ fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
             "set_sdr_enabled",
             &["enabled"],
             &[("saturation", json!(null))],
-            on(&about, |_, args| control::set_sdr_enabled(args)),
+            control::set_sdr_enabled,
         )
         .rpc(
             &rpc,
             "set_hdr_enabled",
             &["enabled"],
             &[("saturation", json!(null))],
-            on(&about, |_, args| control::set_hdr_enabled(args)),
+            control::set_hdr_enabled,
         )
         .rpc(
             &rpc,
             "set_sdr_saturation",
             &["value"],
             &[],
-            on(&about, |_, args| control::set_sdr_saturation(args)),
+            control::set_sdr_saturation,
         )
         .rpc(
             &rpc,
             "set_hdr_saturation",
             &["value"],
             &[],
-            on(&about, |_, args| control::set_hdr_saturation(args)),
+            control::set_hdr_saturation,
         )
-        .rpc(
-            &rpc,
-            "reset",
-            &[],
-            &[],
-            on(&about, |_, args| control::reset(args)),
-        )
+        .rpc(&rpc, "reset", &[], &[], control::reset)
         .rpc(
             &rpc,
             "set_game",
             &["appid"],
             &[("name", json!(""))],
-            on(&about, |_, args| control::set_game(args)),
+            control::set_game,
         )
         .rpc(
             &rpc,
             "set_own_settings",
             &["enabled", "appid"],
             &[],
-            on(&about, |_, args| control::set_own_settings(args)),
+            control::set_own_settings,
         )
-        .rpc(
-            &rpc,
-            "forget_game",
-            &["appid"],
-            &[],
-            on(&about, |_, args| control::forget_game(args)),
-        )
+        .rpc(&rpc, "forget_game", &["appid"], &[], control::forget_game)
         .on_main(move || async move {
             info!("{LOG} startup v{}", boot.version);
             // The state exists from the start: calls answer from here on, "starting up" until it is.
