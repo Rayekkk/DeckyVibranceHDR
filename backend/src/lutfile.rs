@@ -2,8 +2,7 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! The .cube files gamescope loads and the plugin's settings.json, both put on disk whole (vibrance_lutfile.py and
-//! vibrance_settings.py).
+//! The .cube files gamescope loads and the plugin's settings.json, both put on disk whole.
 //!
 //! A LUT is written beside its target and renamed over it (dk::fs), so gamescope never loads half a table; an
 //! identical request whose file is unchanged on disk is not built again. settings.json is read strictly, never lost
@@ -111,7 +110,7 @@ pub fn write(
         let text =
             lut::generate(saturation, SIZE, encoding, white, cancelled).map_err(|e| match e {
                 LutError::Cancelled => cancelled_error(),
-                LutError::Invalid(t) => Error::new("ValueError", t),
+                LutError::Invalid(t) => Error::other(t),
             })?;
         if stop() {
             return Err(cancelled_error());

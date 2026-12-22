@@ -69,7 +69,7 @@ impl Encoding {
 pub enum LutError {
     /// BuildCancelled
     Cancelled,
-    /// ValueError, with its text
+    /// Its text says what is wrong.
     Invalid(String),
 }
 
@@ -324,7 +324,7 @@ fn prepared_grid(
     Ok(nodes)
 }
 
-/// vibrance_lut.validate: what generate() would refuse.
+/// What generate() would refuse.
 pub fn validate(
     saturation: f64,
     size: usize,

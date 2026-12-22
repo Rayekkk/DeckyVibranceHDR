@@ -12,8 +12,8 @@
 //!   applied to SDR content.
 //! - HDR has no dial at all; GAMESCOPE_COLOR_LOOK_PQ gets the same treatment (lut.rs says why the maths is in ICtCp).
 //!
-//! Every RPC answers {ok, error?, state?} (DeckyKit D2, dk::rpc) and hands the work to `control`. Answers, files and
-//! the atoms written are those of DeckyVibranceHDR 1.x (Python), so settings and the panel carry over.
+//! Every RPC answers {ok, error?, state?} (dk::rpc); `control` does the work. Files and the atoms written are those of
+//! DeckyVibranceHDR 1.x (Python), so settings carry over; the differences on purpose are in tests/diff/README.md.
 
 mod control;
 mod edid;
@@ -35,7 +35,7 @@ mod tests;
 use std::rc::Rc;
 
 use dk::plugin::{Plugin, info};
-use dk::rpc::{Boundary, Methods, Ready, ok};
+use dk::rpc::{Boundary, Ready, TypedMethods, on};
 use dk::update::{Config, Updates};
 use serde_json::{Value, json};
 
@@ -45,93 +45,123 @@ const REPOSITORY: &str = "Rayekkk/DeckyVibranceHDR";
 /// Files every release keeps for the updaters of DeckyVibranceHDR 1.x, which require them.
 const LEGACY: [&str; 2] = ["vibrance_lut.py", "lego_updater.py"];
 
-fn public() -> Value {
-    Value::Object(st().public.clone())
+/// The plugin itself, for its About page and updates; what it does to the colors is `control`'s.
+struct About {
+    updates: Updates,
+    version: String,
+    home: String,
 }
 
-/// What a setter answers: the state after the change.
-fn answer(result: control::Answer) -> Result<Value, dk::Error> {
-    Ok(ok(Some(Value::Object(result?))))
+impl About {
+    async fn get_version(self: Rc<Self>, (): ()) -> Result<Value, dk::Error> {
+        // home: the About page shows a saved update under it as ~/…
+        Ok(json!({"ok": true, "version": self.version, "home": self.home}))
+    }
+
+    async fn check_for_updates(self: Rc<Self>, (): ()) -> Result<Value, dk::Error> {
+        Ok(self.updates.check(true).await)
+    }
+
+    async fn perform_update(
+        self: Rc<Self>,
+        (expected_version,): (String,),
+    ) -> Result<Value, dk::Error> {
+        Ok(self.updates.download(&expected_version).await)
+    }
 }
 
-fn plugin(updates: Rc<Updates>, version: String, home: String, ready: Ready) -> Plugin {
-    // A refusal (bad input, or settings not loaded yet) answers with the state as it is; any other error is a bug.
-    let rpc = Boundary::new(Some(ready.clone())).state(|| async { Ok(public()) });
-    let none = || json!(null);
-    let (u1, u2, u3, u4) = (updates.clone(), updates.clone(), updates.clone(), updates);
-    let started = version.clone();
+fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
+    // A refusal (settings not loaded yet, a game that is not running) answers with the state as it is.
+    let rpc = Boundary::new(Some(ready.clone()))
+        .state(|| async { Ok(Value::Object(st().public.clone())) });
+    let (boot, end, removed) = (about.clone(), about.clone(), about.clone());
     Plugin::new()
-        .rpc(&rpc, "get_state", &[], &[], |[]| async {
-            answer(control::get_state().await)
-        })
-        .rpc(&rpc, "get_version", &[], &[], move |[]| {
-            // home: the About page shows a saved update under it as ~/…
-            let reply = json!({"ok": true, "version": version, "home": home});
-            async move { Ok(reply) }
-        })
-        .rpc(&rpc, "check_for_updates", &[], &[], move |[]| {
-            let u = u1.clone();
-            async move { Ok(u.check(true).await) }
-        })
+        .rpc(
+            &rpc,
+            "get_state",
+            &[],
+            &[],
+            on(&about, |_, args| control::get_state(args)),
+        )
+        .rpc(
+            &rpc,
+            "get_version",
+            &[],
+            &[],
+            on(&about, About::get_version),
+        )
+        .rpc(
+            &rpc,
+            "check_for_updates",
+            &[],
+            &[],
+            on(&about, About::check_for_updates),
+        )
         .rpc(
             &rpc,
             "perform_update",
             &["expected_version"],
             &[],
-            move |[expected]| {
-                let u = u2.clone();
-                let expected = expected.as_str().unwrap_or_default().to_owned();
-                async move { Ok(u.download(&expected).await) }
-            },
+            on(&about, About::perform_update),
         )
         .rpc(
             &rpc,
             "set_sdr_enabled",
             &["enabled"],
-            &[("saturation", none())],
-            |[enabled, saturation]| async move {
-                answer(control::set_sdr_enabled(&enabled, Some(&saturation)).await)
-            },
+            &[("saturation", json!(null))],
+            on(&about, |_, args| control::set_sdr_enabled(args)),
         )
         .rpc(
             &rpc,
             "set_hdr_enabled",
             &["enabled"],
-            &[("saturation", none())],
-            |[enabled, saturation]| async move {
-                answer(control::set_hdr_enabled(&enabled, Some(&saturation)).await)
-            },
+            &[("saturation", json!(null))],
+            on(&about, |_, args| control::set_hdr_enabled(args)),
         )
-        .rpc(&rpc, "set_sdr_saturation", &["value"], &[], |[value]| async move {
-            answer(control::set_sdr_saturation(&value).await)
-        })
-        .rpc(&rpc, "set_hdr_saturation", &["value"], &[], |[value]| async move {
-            answer(control::set_hdr_saturation(&value).await)
-        })
-        .rpc(&rpc, "reset", &[], &[], |[]| async {
-            answer(control::reset().await)
-        })
+        .rpc(
+            &rpc,
+            "set_sdr_saturation",
+            &["value"],
+            &[],
+            on(&about, |_, args| control::set_sdr_saturation(args)),
+        )
+        .rpc(
+            &rpc,
+            "set_hdr_saturation",
+            &["value"],
+            &[],
+            on(&about, |_, args| control::set_hdr_saturation(args)),
+        )
+        .rpc(
+            &rpc,
+            "reset",
+            &[],
+            &[],
+            on(&about, |_, args| control::reset(args)),
+        )
         .rpc(
             &rpc,
             "set_game",
             &["appid"],
             &[("name", json!(""))],
-            |[appid, name]| async move { answer(control::set_game(&appid, &name).await) },
+            on(&about, |_, args| control::set_game(args)),
         )
         .rpc(
             &rpc,
             "set_own_settings",
             &["enabled", "appid"],
             &[],
-            |[enabled, appid]| async move {
-                answer(control::set_own_settings(&enabled, &appid).await)
-            },
+            on(&about, |_, args| control::set_own_settings(args)),
         )
-        .rpc(&rpc, "forget_game", &["appid"], &[], |[appid]| async move {
-            answer(control::forget_game(&appid).await)
-        })
+        .rpc(
+            &rpc,
+            "forget_game",
+            &["appid"],
+            &[],
+            on(&about, |_, args| control::forget_game(args)),
+        )
         .on_main(move || async move {
-            info!("{LOG} startup v{started}");
+            info!("{LOG} startup v{}", boot.version);
             // The state exists from the start: calls answer from here on, "starting up" until it is.
             ready.set();
             control::main().await;
@@ -139,14 +169,14 @@ fn plugin(updates: Rc<Updates>, version: String, home: String, ready: Ready) -> 
         // Nothing here may wait for long: close() never waits for the network.
         .on_unload(move || async move {
             control::unload().await;
-            u3.close();
+            end.updates.close();
         })
         // Decky runs this on every update too (uninstall + install): the generated LUTs go, settings stay. Its
         // shutdown has just run the unload step; repeating it would spend the stop budget restoring twice.
         .on_uninstall(move || async move {
             if !st().unloading {
                 control::unload().await;
-                u4.close();
+                removed.updates.close();
             }
             control::uninstall().await;
         })
@@ -179,7 +209,10 @@ fn main() {
     config
         .required
         .extend(LEGACY.iter().map(|s| (*s).to_owned()));
-    let updates = Rc::new(Updates::new(config));
-    let home = home.to_string_lossy().into_owned();
-    plugin(updates, version, home, Ready::new()).run()
+    let about = About {
+        updates: Updates::new(config),
+        version,
+        home: home.to_string_lossy().into_owned(),
+    };
+    plugin(Rc::new(about), Ready::new()).run()
 }

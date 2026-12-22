@@ -2,8 +2,7 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! Which panel the plugin is driving, and what that means for the sliders (vibrance_panel.py, and vibrance_host.py's
-//! EDID reads).
+//! Which panel the plugin is driving, and what that means for the sliders.
 //!
 //! The slider is mapped onto the branch of gamescope's buildSDRColorimetry the panel takes, decided by its
 //! BIsWideGamut test on the EDID's red primary. Wide gamut: 0.0 is Rec.709, 1.0 the native gamut and nothing clamps,
@@ -19,7 +18,7 @@ use dk::plugin::info;
 
 use crate::edid;
 use crate::effects::SDR_SOFT_STANDARD;
-use crate::state::{LOG, PanelKey, SDR_MIN, SDR_SOFT_WIDE, clamp, st};
+use crate::state::{LOG, PanelKey, SDR_SOFT_WIDE, st};
 use crate::x11::{self, ATOM_EDID_PATH, ATOM_IS_EXTERNAL, file_identity};
 
 const WIDE_GAMUT_RED_X: f64 = 0.650;
@@ -246,11 +245,6 @@ pub async fn configure_for_panel(probe: Option<Probe>) -> bool {
             s.set("hdr_supported", hdr);
         }
         s.panel_cache_complete = (wide.is_some() && hdr.is_some()) || edid::valid(blob);
-        let max = s.f("sdr_max");
-        let sat = s.public["sdr_saturation"].clone();
-        if let Ok(v) = clamp(&sat, SDR_MIN, max) {
-            s.set("sdr_saturation", v);
-        }
     }
     let after = panel_shape();
     if before != after {

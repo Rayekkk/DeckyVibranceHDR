@@ -2,9 +2,9 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! What the plugin puts on gamescope, and how it takes it back (vibrance_effects.py): the SDR atom and the two looks,
+//! What the plugin puts on gamescope, and how it takes it back: the SDR atom and the two looks,
 //! restoring whatever was there before, telling our values from somebody else's and claiming our own leftovers after a
-//! reconnect. control.rs decides when these run (under the mutation lock where Python holds it).
+//! reconnect. control.rs decides when these run (most under the mutation lock).
 //!
 //! gamescope's own "nobody has set this" is a negative wideness: both branches of buildSDRColorimetry turn it into
 //! that branch's native gamut, so writing it back is the only value that means "off" on either kind of panel (1.0 is
@@ -84,8 +84,8 @@ pub fn runtime_dir() -> String {
 /// Build the .cube and return its path, or None on failure (also when cancelled).
 ///
 /// Two slots alternate rather than one file being rewritten: a changing path makes gamescope reload for certain, and
-/// leaves the previous LUT intact until the new one is complete. The build runs off the event loop (a third of a
-/// second in Python, a few hundredths here).
+/// leaves the previous LUT intact until the new one is complete. The build runs off the event loop (a few
+/// hundredths of a second).
 pub async fn write_look(
     saturation: f64,
     slot: u8,
@@ -420,7 +420,6 @@ pub async fn capture_existing_looks(preserve: bool) {
         {
             if let Some(live) = live.filter(|l| !l.is_empty() && Some(l) != owned.as_ref()) {
                 s.look(look).path = Some(live);
-                // Python stores the slot even when it is None; a None slot only happens with no live value here
                 if let Some(slot) = slot {
                     s.look(look).slot = slot;
                 }

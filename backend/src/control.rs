@@ -2,11 +2,10 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! The logic behind every RPC, its workers and the monitor (vibrance_control.py).
+//! The logic behind every RPC, its workers and the monitor.
 //!
-//! Python's asyncio loop is dk::plugin's one thread here, so code between two awaits runs alone as it does there;
-//! xprop runs from that thread (dk::process), a LUT build and a settings write on a blocking thread (Python: the
-//! default executor).
+//! Everything runs on dk::plugin's one thread, so code between two awaits runs alone; xprop is started from that
+//! thread (dk::process), a LUT build and a settings write run on a blocking one.
 //!
 //! - A slider is acted on once it stops moving: a LUT build costs some tens of milliseconds (DEBOUNCE_S), a save four
 //!   fsyncs (SLIDER_SAVE_S; any other change is saved at once); the SDR atom coalesces SDR_COALESCE_S, so a drag never writes out of order.
@@ -27,7 +26,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use dk::Error;
 use dk::plugin::{error, info, warn};
+use dk::rpc::ok;
 use serde_json::{Map, Value};
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncGuard, Notify};
 use tokio::task::AbortHandle;
@@ -38,8 +39,7 @@ use crate::lut::D65;
 use crate::lutfile;
 use crate::panel;
 use crate::state::{
-    HDR_MAX, HDR_MIN, LOG, Look, MAX_GAMES, Refused, SAT_DEFAULT, SDR_MAX_WIDE, SDR_MIN, clamp,
-    default_setting, st,
+    HDR_MAX, HDR_MIN, LOG, Look, MAX_GAMES, SAT_DEFAULT, SDR_MAX_WIDE, SDR_MIN, st,
 };
 use crate::x11::{self, ATOM_SDR_WIDENESS};
 
@@ -71,7 +71,7 @@ pub const KEYS: [&str; 4] = [
 
 type BoxFut = Pin<Box<dyn Future<Output = ()> + Send>>;
 type Job = Arc<dyn Fn() -> BoxFut + Send + Sync>;
-pub type Answer = Result<Map<String, Value>, Refused>;
+type Answer = Result<Value, Error>;
 
 /// Where settings.json lives; main sets it.
 static SETTINGS_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -83,7 +83,7 @@ pub fn set_settings_path(path: PathBuf) {
 
 static MUTATION: LazyLock<AsyncMutex<()>> = LazyLock::new(|| AsyncMutex::new(()));
 
-/// asyncio.Event
+/// A flag that wakes whoever waits for it.
 #[derive(Default)]
 pub struct Event {
     flag: AtomicBool,
@@ -130,12 +130,13 @@ fn secs(s: f64) -> Duration {
     Duration::from_secs_f64(s)
 }
 
-fn public() -> Map<String, Value> {
-    st().public.clone()
+/// What every call answers: the state after it.
+fn answer() -> Answer {
+    Ok(ok(Some(Value::Object(st().public.clone()))))
 }
 
 /// The mutation lock for an exported setter; None once unloading has begun.
-async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Refused> {
+async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Error> {
     let guard = MUTATION.lock().await;
     let (unloading, loaded) = {
         let s = st();
@@ -145,8 +146,8 @@ async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Refused> {
         return Ok(None);
     }
     if !loaded {
-        return Err(Refused(
-            "settings have not loaded; retry after startup".into(),
+        return Err(Error::refusal(
+            "settings have not loaded; retry after startup",
         ));
     }
     Ok(Some(guard))
@@ -167,19 +168,18 @@ fn boottime(fallback: Instant) -> f64 {
     seconds
 }
 
-/// _setting: each damaged field independently gets its default; old ranges are clamped.
+/// A setting as the file holds it: a damaged one gets its default, a number outside its range the nearest end.
 fn setting(key: &str, source: &Map<String, Value>) -> Value {
-    let default = default_setting(key);
-    let value = source.get(key).cloned().unwrap_or_else(|| default.clone());
-    if default.is_boolean() {
-        return if value.is_boolean() { value } else { default };
-    }
-    let (lo, hi) = if key.starts_with("sdr") {
-        (SDR_MIN, SDR_MAX_WIDE)
-    } else {
-        (HDR_MIN, HDR_MAX)
+    let value = source.get(key);
+    let within = |min, max| {
+        let number = value.and_then(Value::as_f64).unwrap_or(SAT_DEFAULT);
+        Value::from(number.clamp(min, max))
     };
-    clamp(&value, lo, hi).map(Value::from).unwrap_or(default)
+    match key {
+        "sdr_saturation" => within(SDR_MIN, SDR_MAX_WIDE),
+        "hdr_saturation" => within(HDR_MIN, HDR_MAX),
+        _ => value.and_then(Value::as_bool).unwrap_or(false).into(),
+    }
 }
 
 /// Steam app ids, also the large ones of non-Steam shortcuts: `[1-9][0-9]{0,9}`.
@@ -188,22 +188,13 @@ pub fn is_appid(appid: &str) -> bool {
     (1..=10).contains(&b.len()) && b[0] != b'0' && b.iter().all(u8::is_ascii_digit)
 }
 
-/// Whitespace in a game name: Unicode whitespace and the four ASCII information separators.
-fn is_space(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
-}
-
 /// The name with runs of whitespace joined by one space, at most 100 characters; else `"App <id>"`.
-pub fn game_name(name: &Value, appid: &str) -> String {
-    let name = name.as_str().map_or(String::new(), |n| {
-        let words: Vec<&str> = n.split(is_space).filter(|w| !w.is_empty()).collect();
-        words.join(" ").chars().take(100).collect()
-    });
-    if name.is_empty() {
-        format!("App {appid}")
-    } else {
-        name
+fn game_name(name: &str, appid: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    if words.is_empty() {
+        return format!("App {appid}");
     }
+    words.join(" ").chars().take(100).collect()
 }
 
 fn saved_games(saved: &Map<String, Value>) -> Map<String, Value> {
@@ -217,9 +208,10 @@ fn saved_games(saved: &Map<String, Value>) -> Map<String, Value> {
             && let Value::Object(game) = game
         {
             let mut entry = Map::new();
+            let name = game.get("name").and_then(Value::as_str);
             entry.insert(
                 "name".into(),
-                game_name(game.get("name").unwrap_or(&Value::Null), appid).into(),
+                game_name(name.unwrap_or_default(), appid).into(),
             );
             for key in KEYS {
                 entry.insert(key.into(), setting(key, game));
@@ -290,23 +282,14 @@ async fn pick_display() -> Option<String> {
 
 // ---- exported ----
 
-pub async fn get_state() -> Answer {
-    Ok(public())
+pub async fn get_state((): ()) -> Answer {
+    answer()
 }
 
-fn bool_arg(v: &Value) -> Result<bool, Refused> {
-    v.as_bool()
-        .ok_or_else(|| Refused("enabled must be a boolean".into()))
-}
-
-pub async fn set_sdr_enabled(enabled: &Value, saturation: Option<&Value>) -> Answer {
-    let enabled = bool_arg(enabled)?;
-    let saturation = match saturation.filter(|v| !v.is_null()) {
-        Some(v) => Some(clamp(v, SDR_MIN, st().f("sdr_max"))?),
-        None => None,
-    };
+pub async fn set_sdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answer {
+    let saturation = saturation.map(|v| v.clamp(SDR_MIN, SDR_MAX_WIDE));
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
     if let Some(v) = saturation {
         st().set("sdr_saturation", v);
@@ -315,7 +298,7 @@ pub async fn set_sdr_enabled(enabled: &Value, saturation: Option<&Value>) -> Ans
         if saturation.is_some() {
             schedule_save();
         }
-        return Ok(public());
+        return answer();
     }
     if enabled && !st().b("sdr_enabled") {
         capture_sdr_baseline().await;
@@ -332,17 +315,13 @@ pub async fn set_sdr_enabled(enabled: &Value, saturation: Option<&Value>) -> Ans
     } else if !enabled {
         effects::release_sdr().await;
     }
-    Ok(public())
+    answer()
 }
 
-pub async fn set_hdr_enabled(enabled: &Value, saturation: Option<&Value>) -> Answer {
-    let enabled = bool_arg(enabled)?;
-    let saturation = match saturation.filter(|v| !v.is_null()) {
-        Some(v) => Some(clamp(v, HDR_MIN, HDR_MAX)?),
-        None => None,
-    };
+pub async fn set_hdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answer {
+    let saturation = saturation.map(|v| v.clamp(HDR_MIN, HDR_MAX));
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
     if let Some(v) = saturation {
         st().set("hdr_saturation", v);
@@ -355,7 +334,7 @@ pub async fn set_hdr_enabled(enabled: &Value, saturation: Option<&Value>) -> Ans
         if saturation.is_some() {
             schedule_save();
         }
-        return Ok(public());
+        return answer();
     }
     st().set("hdr_enabled", enabled);
     if !enabled {
@@ -368,14 +347,14 @@ pub async fn set_hdr_enabled(enabled: &Value, saturation: Option<&Value>) -> Ans
     } else if !enabled {
         effects::release_look(Look::Hdr).await;
     }
-    Ok(public())
+    answer()
 }
 
-pub async fn set_sdr_saturation(value: &Value) -> Answer {
+pub async fn set_sdr_saturation((value,): (f64,)) -> Answer {
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
-    let value = clamp(value, SDR_MIN, st().f("sdr_max"))?;
+    let value = value.clamp(SDR_MIN, SDR_MAX_WIDE);
     let changed = value != st().f("sdr_saturation");
     st().set("sdr_saturation", value);
     if changed {
@@ -399,14 +378,14 @@ pub async fn set_sdr_saturation(value: &Value) -> Answer {
         }
         retry_pending_looks(Some(Look::Sdr), false);
     }
-    Ok(public())
+    answer()
 }
 
-pub async fn set_hdr_saturation(value: &Value) -> Answer {
+pub async fn set_hdr_saturation((value,): (f64,)) -> Answer {
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
-    let value = clamp(value, HDR_MIN, HDR_MAX)?;
+    let value = value.clamp(HDR_MIN, HDR_MAX);
     let changed = value != st().f("hdr_saturation");
     st().set("hdr_saturation", value);
     if changed {
@@ -416,12 +395,12 @@ pub async fn set_hdr_saturation(value: &Value) -> Answer {
         retry_settings_save();
         retry_pending_looks(Some(Look::Hdr), false);
     }
-    Ok(public())
+    answer()
 }
 
-pub async fn reset() -> Answer {
+pub async fn reset((): ()) -> Answer {
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
     {
         let mut s = st();
@@ -435,94 +414,86 @@ pub async fn reset() -> Answer {
     schedule_save();
     effects::release_sdr().await;
     effects::release_look(Look::Hdr).await;
-    Ok(public())
+    answer()
 }
 
-pub async fn set_game(appid: &Value, name: &Value) -> Answer {
-    let mut game = None;
-    if appid != "" {
-        let id = appid
-            .as_str()
-            .filter(|a| is_appid(a))
-            .ok_or_else(|| Refused("invalid game".into()))?;
-        game = Some((id.to_owned(), game_name(name, id)));
+/// The game that runs now; "" for none.
+pub async fn set_game((appid, name): (String, String)) -> Answer {
+    if !appid.is_empty() && !is_appid(&appid) {
+        return Err(Error::refusal("invalid game"));
     }
+    let name = game_name(&name, &appid);
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
     let scope = {
         let mut s = st();
-        s.game = game.clone();
-        let shown = game.as_ref().map_or(
-            Value::Null,
-            |(id, n)| serde_json::json!({"appid": id, "name": n}),
-        );
+        let shown = match appid.is_empty() {
+            true => Value::Null,
+            false => serde_json::json!({"appid": appid, "name": name}),
+        };
         s.set("game", shown);
-        match appid.as_str() {
-            Some(id) if s.games.contains_key(id) => id.to_owned(),
-            _ => String::new(),
+        s.game = (!appid.is_empty()).then(|| (appid.clone(), name));
+        match s.games.contains_key(&appid) {
+            true => appid,
+            false => String::new(),
         }
     };
     switch_scope(&scope).await;
-    Ok(public())
+    answer()
 }
 
-pub async fn set_own_settings(enabled: &Value, appid: &Value) -> Answer {
-    let enabled = bool_arg(enabled)?;
+/// `appid` is the game the panel shows: another one may have started since.
+pub async fn set_own_settings((enabled, appid): (bool, String)) -> Answer {
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
     let (running, known) = {
         let s = st();
         let running = s.game.clone();
-        let known = appid.as_str().is_some_and(|a| s.games.contains_key(a));
-        (running, known)
+        (running, s.games.contains_key(&appid))
     };
-    let Some((game_id, game_name)) = running.filter(|(id, _)| appid == id.as_str()) else {
-        return Err(Refused(
-            "the running game changed; check the settings and try again".into(),
+    let Some((_, name)) = running.filter(|(id, _)| *id == appid) else {
+        return Err(Error::refusal(
+            "the running game changed; check the settings and try again",
         ));
     };
     if enabled {
         if !known {
             if st().games.len() >= MAX_GAMES {
-                return Err(Refused(format!(
+                return Err(Error::refusal(format!(
                     "at most {MAX_GAMES} games can have their own settings; forget one first"
                 )));
             }
             let mut entry = Map::new();
-            entry.insert("name".into(), game_name.into());
+            entry.insert("name".into(), name.into());
             entry.extend(live_values());
-            st().games.insert(game_id.clone(), Value::Object(entry));
+            st().games.insert(appid.clone(), Value::Object(entry));
         }
-        switch_scope(&game_id).await;
+        switch_scope(&appid).await;
     } else if known {
         switch_scope("").await;
-        st().games.shift_remove(&game_id);
+        st().games.shift_remove(&appid);
     }
     publish_games();
     schedule_save();
-    Ok(public())
+    answer()
 }
 
-pub async fn forget_game(appid: &Value) -> Answer {
+pub async fn forget_game((appid,): (String,)) -> Answer {
     let Some(_guard) = mutation().await? else {
-        return Ok(public());
+        return answer();
     };
-    let Some(id) = appid
-        .as_str()
-        .filter(|a| st().games.contains_key(*a))
-        .map(str::to_owned)
-    else {
-        return Err(Refused("that game has no settings of its own".into()));
-    };
-    if st().s("scope") == id {
+    if !st().games.contains_key(&appid) {
+        return Err(Error::refusal("that game has no settings of its own"));
+    }
+    if st().s("scope") == appid {
         switch_scope("").await;
     }
-    st().games.shift_remove(&id);
+    st().games.shift_remove(&appid);
     publish_games();
     schedule_save();
-    Ok(public())
+    answer()
 }
 
 // ---- internals ----
@@ -596,11 +567,7 @@ async fn switch_scope(scope: &str) {
 }
 
 /// Put a whole set of values on screen; only a half whose values changed is touched.
-async fn apply_values(mut values: Map<String, Value>) {
-    let max = st().f("sdr_max");
-    if let Ok(v) = clamp(&values["sdr_saturation"], SDR_MIN, max) {
-        values.insert("sdr_saturation".into(), v.into());
-    }
+async fn apply_values(values: Map<String, Value>) {
     let (sdr, hdr) = {
         let s = st();
         let differs = |k: &str| values.get(k) != s.public.get(k);
@@ -641,17 +608,16 @@ fn settings_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("settings.json"))
 }
 
-/// _save + _write_settings: disk work only; the error text for the panel, or "".
+/// Disk work only; the error text for the panel, or "".
 fn write_settings(values: Option<Map<String, Value>>) -> String {
-    let result = (|| -> Result<(), dk::Error> {
+    let result = (|| -> Result<(), Error> {
         let mut saved = lutfile::saved();
         let (loaded, unloading) = {
             let s = st();
             (s.settings_loaded, s.unloading)
         };
         if !loaded {
-            return Err(dk::Error::new(
-                "RuntimeError",
+            return Err(Error::other(
                 "settings have not loaded; refusing to overwrite the saved file",
             ));
         }
@@ -805,7 +771,7 @@ fn invalidate_hdr_jobs() {
     s.set("generating", false);
 }
 
-/// _track: a task the plugin cancels when it unloads.
+/// A task the plugin cancels when it unloads.
 fn track(fut: BoxFut) -> u64 {
     let id = {
         let mut sched = sched();
@@ -1321,7 +1287,7 @@ fn monitor_loop() -> BoxFut {
     })
 }
 
-/// Controller._main
+/// The plugin's start: settings, then gamescope.
 pub async fn main() {
     {
         let mut s = st();
@@ -1398,7 +1364,7 @@ pub async fn main() {
 }
 
 /// Why the settings could not be read: the file's name, never its folder, which holds the user name.
-fn load_failure(e: &dk::Error, path: &Path) -> String {
+fn load_failure(e: &Error, path: &Path) -> String {
     match (e.errno(), path.file_name()) {
         (Some(_), Some(name)) => format!("{}: {}", e.shown(), name.to_string_lossy()),
         _ => e.shown(), // an UnsafePath names its file itself
@@ -1599,7 +1565,7 @@ async fn adopt_session(identity: Option<x11::Identity>) -> bool {
     preserve
 }
 
-/// Controller._unload. Decky kills a plugin five seconds after SIGTERM, so xprop gets a short timeout here and the
+/// Decky kills a plugin five seconds after SIGTERM, so xprop gets a short timeout here and the
 /// settings go first: a reload cannot bring back an edit whose debounce has not run yet.
 pub async fn unload() {
     x11::TIMEOUT_MS.store(UNLOAD_XPROP_TIMEOUT_MS, Ordering::SeqCst);
@@ -1607,7 +1573,7 @@ pub async fn unload() {
     lutfile::DISABLED.store(true, Ordering::SeqCst);
     invalidate_sdr_jobs();
     invalidate_hdr_jobs();
-    // Unlike Python's, the workers stop before the restore, not after it: one parked on an xprop write is ended with
+    // The workers stop before the restore, not after it: one parked on an xprop write is ended with
     // its xprop, so nothing of theirs can land after the values below went back.
     let tasks = std::mem::take(&mut sched().tasks);
     for (_, task) in tasks {
@@ -1626,7 +1592,7 @@ pub async fn unload() {
     info!("{LOG} unloaded");
 }
 
-/// Controller._uninstall, with the plugin already stopped (`unload`): the generated LUTs live outside the plugin folder
+/// With the plugin already stopped (`unload`): the generated LUTs live outside the plugin folder
 /// the loader deletes.
 pub async fn uninstall() {
     // A LUT build still finishing on its thread could recreate a file behind the cleanup.
@@ -1671,15 +1637,13 @@ mod tests {
     fn games_are_steam_ids_with_tidy_names() {
         assert!(is_appid("1091500") && is_appid("4294967295"));
         assert!(!is_appid("0123") && !is_appid("") && !is_appid("12345678901") && !is_appid("12a"));
-        assert_eq!(
-            game_name(&json!("  Cyber\tpunk \n 2077 "), "1"),
-            "Cyber punk 2077"
-        );
-        assert_eq!(game_name(&json!(5), "7"), "App 7");
-        assert_eq!(game_name(&json!("x".repeat(150)), "7").len(), 100);
-        let saved = json!({"games": {"0": {}, "42": {"name": "", "sdr_saturation": 2.5}, "43": 5}});
+        assert_eq!(game_name("  Cyber\tpunk \n 2077 ", "1"), "Cyber punk 2077");
+        assert_eq!(game_name(" \t", "7"), "App 7");
+        assert_eq!(game_name(&"x".repeat(150), "7").len(), 100);
+        let saved = json!({"games": {"0": {}, "42": {"name": "", "sdr_saturation": 2.5}, "43": 5, "44": {"name": 5}}});
         let games = saved_games(saved.as_object().unwrap());
-        assert_eq!(games.len(), 1);
+        assert_eq!(games.len(), 2);
+        assert_eq!(games["44"]["name"], "App 44");
         assert_eq!(
             games["42"],
             json!({"name": "App 42", "sdr_enabled": false, "hdr_enabled": false, "sdr_saturation": 2.5, "hdr_saturation": 1.0})

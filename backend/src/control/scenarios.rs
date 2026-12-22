@@ -267,25 +267,40 @@ async fn slow_ticks(times: u32) {
 }
 
 async fn sdr_on(value: f64) {
-    let (on, value) = (json!(true), json!(value));
-    set_sdr_enabled(&on, Some(&value)).await.unwrap();
+    set_sdr_enabled((true, Some(value))).await.unwrap();
     settle().await;
 }
 
 async fn hdr_on(value: f64) {
-    let (on, value) = (json!(true), json!(value));
-    set_hdr_enabled(&on, Some(&value)).await.unwrap();
+    set_hdr_enabled((true, Some(value))).await.unwrap();
     settle().await;
 }
 
 async fn sdr_to(value: f64) {
-    set_sdr_saturation(&json!(value)).await.unwrap();
+    set_sdr_saturation((value,)).await.unwrap();
     settle().await;
 }
 
+/// The panel's report of the running game; "" for none.
+async fn play(appid: &str) {
+    let game = (appid.to_owned(), "Game".to_owned());
+    set_game(game).await.unwrap();
+}
+
+/// Own settings on or off for this game; the state after.
+async fn own(on: bool, appid: &str) -> Result<Value, Error> {
+    let answer = set_own_settings((on, appid.to_owned())).await?;
+    Ok(answer["state"].clone())
+}
+
+async fn forget(appid: &str) -> Result<Value, Error> {
+    let answer = forget_game((appid.to_owned(),)).await?;
+    Ok(answer["state"].clone())
+}
+
 async fn both_off() {
-    set_sdr_enabled(&json!(false), None).await.unwrap();
-    set_hdr_enabled(&json!(false), None).await.unwrap();
+    set_sdr_enabled((false, None)).await.unwrap();
+    set_hdr_enabled((false, None)).await.unwrap();
     settle().await;
 }
 
@@ -308,7 +323,7 @@ fn docking_gives_the_screen_back_and_undocking_applies_the_settings_again() {
         assert!(st().b("external_display"));
         life.untouched();
         sdr_to(2.5).await;
-        set_hdr_saturation(&json!(1.4)).await.unwrap();
+        set_hdr_saturation((1.4,)).await.unwrap();
         settle().await;
         life.untouched();
         assert_eq!(life.saved()["sdr_saturation"], 2.5, "kept for later");
@@ -359,10 +374,10 @@ fn a_restarted_gamescope_gets_the_settings_and_later_its_own_values_back() {
         std::fs::write(life.path("sockets/new"), "").unwrap();
         std::fs::rename(life.path("sockets/new"), life.path("sockets/X0")).unwrap();
 
-        set_sdr_enabled(&json!(false), None).await.unwrap();
+        set_sdr_enabled((false, None)).await.unwrap();
         assert_eq!(life.atom(SDR), float(0.6), "no old value in a new session");
         assert!(shown("sdr_error").contains("waiting for gamescope"));
-        set_sdr_enabled(&json!(true), None).await.unwrap();
+        set_sdr_enabled((true, None)).await.unwrap();
         assert_eq!(life.atom(SDR), float(0.6));
 
         check_panel().await;
@@ -559,7 +574,7 @@ fn a_replaced_look_goes_back_and_the_newer_foreign_one_is_restored() {
         slow_ticks(1).await;
         let rebuilt = life.look(ATOM_LOOK_PQ);
         assert!(life.path("settings").join(&rebuilt).is_file(), "{rebuilt}");
-        set_hdr_saturation(&json!(1.0)).await.unwrap();
+        set_hdr_saturation((1.0,)).await.unwrap();
         settle().await;
         assert_eq!(life.look(ATOM_LOOK_PQ), "newer.cube", "100% is no look");
     });
@@ -604,20 +619,19 @@ fn a_failed_write_or_build_is_shown_and_made_up_for() {
 fn a_game_gets_its_own_values_and_leaving_it_brings_the_everyday_ones_back() {
     let life = Life::new("game", WIDE);
     life.run(async {
-        let (on, off, id) = (json!(true), json!(false), json!("42"));
         start().await;
         sdr_on(2.0).await;
         hdr_on(1.3).await;
-        set_game(&id, &json!("Game")).await.unwrap();
+        play("42").await;
         assert_eq!(shown("scope"), "", "no settings of its own yet");
-        let state = set_own_settings(&on, &id).await.unwrap();
+        let state = own(true, "42").await.unwrap();
         assert_eq!(state["scope"], "42");
         assert_eq!(state["games"], json!({"42": "Game"}));
         assert_eq!(state["sdr_saturation"], 2.0, "starts from what is on");
         let hdr = life.look(ATOM_LOOK_PQ);
         sdr_to(2.5).await;
 
-        set_game(&json!(""), &json!("")).await.unwrap();
+        play("").await;
         settle().await;
         assert_eq!(life.atom(SDR), float(2.0));
         assert_eq!(life.look(ATOM_LOOK_PQ), hdr, "HDR is the same in both");
@@ -625,26 +639,26 @@ fn a_game_gets_its_own_values_and_leaving_it_brings_the_everyday_ones_back() {
         assert_eq!(saved["sdr_saturation"], 2.0);
         assert_eq!(saved["games"]["42"]["sdr_saturation"], 2.5);
 
-        set_game(&id, &json!("Game")).await.unwrap();
+        play("42").await;
         assert_eq!(life.atom(SDR), float(2.5));
         // the reset is the game's only
-        reset().await.unwrap();
+        reset(()).await.unwrap();
         settle().await;
         life.untouched();
         assert_eq!(life.saved()["games"]["42"]["sdr_enabled"], false);
         assert_eq!(life.saved()["sdr_enabled"], true);
 
-        let state = set_own_settings(&off, &id).await.unwrap();
+        let state = own(false, "42").await.unwrap();
         settle().await;
         assert_eq!(state["scope"], "");
         assert_eq!(life.atom(SDR), float(2.0));
         assert!(life.look(ATOM_LOOK_PQ).starts_with("hdr-look-"));
         assert_eq!(life.saved()["games"], json!({}));
 
-        set_own_settings(&on, &id).await.unwrap();
-        set_sdr_enabled(&off, None).await.unwrap();
+        own(true, "42").await.unwrap();
+        set_sdr_enabled((false, None)).await.unwrap();
         assert_eq!(life.atom(SDR), float(0.4));
-        let state = forget_game(&id).await.unwrap();
+        let state = forget("42").await.unwrap();
         assert_eq!(state["games"], json!({}));
         assert_eq!(life.atom(SDR), float(2.0), "forgotten while it runs");
     });
@@ -654,19 +668,20 @@ fn a_game_gets_its_own_values_and_leaving_it_brings_the_everyday_ones_back() {
 fn game_changes_that_make_no_sense_are_refused() {
     let life = Life::new("refusals", WIDE);
     life.run(async {
-        let on = json!(true);
         start().await;
-        assert!(set_game(&json!("../x"), &json!("")).await.is_err());
-        assert!(set_game(&json!(42), &json!("")).await.is_err());
-        set_game(&json!("42"), &json!("Game")).await.unwrap();
+        for no_id in ["../x", "042"] {
+            let refused = set_game((no_id.into(), String::new())).await.unwrap_err();
+            assert!(refused.is_refusal(), "{refused}");
+        }
+        play("42").await;
         // the panel still showed the game before this one
-        assert!(set_own_settings(&on, &json!("41")).await.is_err());
-        assert!(forget_game(&json!("41")).await.is_err());
+        assert!(own(true, "41").await.is_err());
+        assert!(forget("41").await.is_err());
         for id in 100..100 + MAX_GAMES {
             st().games.insert(id.to_string(), json!({"name": "x"}));
         }
-        let full = set_own_settings(&on, &json!("42")).await.unwrap_err();
-        assert!(full.0.contains("at most 200 games"), "{}", full.0);
+        let full = own(true, "42").await.unwrap_err();
+        assert!(full.message().contains("at most 200 games"), "{full}");
         assert_eq!(st().games.len(), MAX_GAMES);
     });
 }
@@ -678,7 +693,7 @@ fn reset_gives_the_screen_back_and_is_saved() {
         start().await;
         sdr_on(2.0).await;
         hdr_on(1.3).await;
-        reset().await.unwrap();
+        reset(()).await.unwrap();
         settle().await;
         life.untouched();
         let defaults = json!({"sdr_enabled": false, "hdr_enabled": false, "sdr_saturation": 1.0, "hdr_saturation": 1.0});
@@ -712,8 +727,8 @@ fn settings_that_cannot_be_read_are_never_overwritten() {
         tokio::join!(main(), async {
             until("the error", || !shown("settings_error").is_empty()).await;
             assert!(shown("reason").starts_with("could not load settings: "));
-            assert!(set_sdr_saturation(&json!(2.0)).await.is_err());
-            assert!(reset().await.is_err());
+            assert!(set_sdr_saturation((2.0,)).await.is_err());
+            assert!(reset(()).await.is_err());
             persist();
             assert!(path.is_dir());
             std::fs::remove_dir(&path).unwrap();
@@ -963,7 +978,7 @@ fn a_look_that_could_not_go_at_100_percent_goes_at_the_next_check() {
         hdr_on(1.3).await;
         let ours = life.look(ATOM_LOOK_PQ);
         life.fail_writes(Some(ATOM_LOOK_PQ));
-        set_hdr_saturation(&json!(1.0)).await.unwrap();
+        set_hdr_saturation((1.0,)).await.unwrap();
         settle().await;
         assert_eq!(life.look(ATOM_LOOK_PQ), ours);
         life.fail_writes(None);
@@ -981,7 +996,7 @@ fn a_look_error_stays_until_the_look_asked_for_is_up() {
         hdr_on(1.3).await;
         let old = life.look(ATOM_LOOK_PQ);
         life.fail_writes(Some(ATOM_LOOK_PQ));
-        set_hdr_saturation(&json!(1.4)).await.unwrap();
+        set_hdr_saturation((1.4,)).await.unwrap();
         settle().await;
         let error = "could not write the HDR LUT to gamescope";
         assert_eq!(shown("hdr_error"), error);
@@ -1100,23 +1115,22 @@ fn random_use_always_heals_to_the_settings() {
         };
         life.run(async {
             let mut log = vec![];
-            let (on, off) = (json!(true), json!(false));
             start().await;
             for _ in 0..14 {
                 let broken = [None, None, None, Some(SDR), Some("GAMESCOPE_COLOR_LOOK")];
                 life.fail_writes(broken[pick(5)]);
-                let sdr = json!([1.0, 1.4, 2.0, 2.6, 3.0][pick(5)]);
-                let hdr = json!([1.0, 1.1, 1.3, 1.5][pick(4)]);
+                let sdr = [1.0, 1.4, 2.0, 2.6, 3.0][pick(5)];
+                let hdr = [1.0, 1.1, 1.3, 1.5][pick(4)];
                 let step = pick(12);
-                log.push((step, sdr.clone(), hdr.clone()));
+                log.push((step, sdr, hdr));
                 match step {
-                    0 | 1 => drop(set_sdr_enabled(&on, Some(&sdr)).await.unwrap()),
-                    2 | 3 => drop(set_hdr_enabled(&on, Some(&hdr)).await.unwrap()),
-                    4 => drop(set_sdr_enabled(&off, None).await.unwrap()),
-                    5 => drop(set_hdr_enabled(&off, None).await.unwrap()),
-                    6 => drop(set_sdr_saturation(&sdr).await.unwrap()),
-                    7 => drop(set_hdr_saturation(&hdr).await.unwrap()),
-                    8 => drop(reset().await.unwrap()),
+                    0 | 1 => drop(set_sdr_enabled((true, Some(sdr))).await.unwrap()),
+                    2 | 3 => drop(set_hdr_enabled((true, Some(hdr))).await.unwrap()),
+                    4 => drop(set_sdr_enabled((false, None)).await.unwrap()),
+                    5 => drop(set_hdr_enabled((false, None)).await.unwrap()),
+                    6 => drop(set_sdr_saturation((sdr,)).await.unwrap()),
+                    7 => drop(set_hdr_saturation((hdr,)).await.unwrap()),
+                    8 => drop(reset(()).await.unwrap()),
                     9 => {
                         let docked = pick(2).to_string();
                         life.set(ATOM_IS_EXTERNAL, json!(["CARDINAL", docked]));

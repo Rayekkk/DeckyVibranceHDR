@@ -8,12 +8,17 @@
 #[cfg(target_os = "linux")]
 use std::future::Future;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use dk::fs::{fault, sha256, sweep_temp};
+use dk::rpc::Ready;
+use dk::update::{Config, Updates};
+use serde_json::{Value, json};
 
 use crate::golden::{EDIDS, LUTS, SDR_SPLIT, SETTINGS_JSON};
 use crate::lut::{self, Encoding};
-use crate::{edid, effects, lutfile, x11};
+use crate::state::{PluginState, st};
+use crate::{About, REPOSITORY, edid, effects, lutfile, plugin, x11};
 
 fn encoding(name: &str) -> Encoding {
     if name == "pq" {
@@ -169,10 +174,7 @@ fn damaged_settings_are_kept_and_named_in_the_notice() {
     std::fs::write(&path, "").unwrap(); // Decky's empty first file
     assert_eq!(lutfile::load_settings(&path).unwrap(), "");
     let mut saved = serde_json::Map::new();
-    let values = serde_json::json!({"sdr_enabled": true})
-        .as_object()
-        .unwrap()
-        .clone();
+    let values = json!({"sdr_enabled": true}).as_object().unwrap().clone();
     lutfile::write_settings(&mut saved, &path, values).unwrap();
     std::fs::write(&path, "{broken").unwrap();
     let notice = lutfile::load_settings(&path).unwrap();
@@ -396,7 +398,7 @@ fn settings_survive_a_full_disk_and_a_kill_at_any_step() {
     let dir = Scratch::new("settings-faults");
     let path = dir.0.join("settings.json");
     let values = |sdr: f64| {
-        let values = serde_json::json!({"sdr_saturation": sdr});
+        let values = json!({"sdr_saturation": sdr});
         values.as_object().unwrap().clone()
     };
     let mut saved = serde_json::Map::new();
@@ -414,7 +416,7 @@ fn settings_survive_a_full_disk_and_a_kill_at_any_step() {
         let _ = lutfile::write_settings(&mut saved, &path, values(2.5));
         fault::clear();
         sweep_temp(&dir.0).unwrap();
-        let read = dk::fs::read_json(&path, serde_json::Value::Null, &Default::default()).unwrap();
+        let read = dk::fs::read_json(&path, Value::Null, &Default::default()).unwrap();
         let kept = read["sdr_saturation"].as_f64();
         assert!(matches!(kept, Some(2.0 | 2.5)), "step {step}: {read}");
         assert_eq!(names(&dir.0), ["settings.json", "settings.json.last-good"]);
@@ -448,14 +450,134 @@ fn uninstalling_removes_every_table_and_the_rest_of_a_killed_build_only() {
     );
 }
 
+/// The panel's own calls are taken; one it does not make changes nothing and shows no internals.
+#[test]
+fn calls_take_the_values_the_panel_sends() {
+    let _builds = builds();
+    let clean = || {
+        let mut s = st();
+        *s = PluginState::new();
+        s.settings_loaded = true;
+        s.disconnected = true; // nothing goes to a screen
+    };
+    let home = std::env::temp_dir();
+    let about = About {
+        updates: Updates::new(Config::new(REPOSITORY, "D", "D", "1.0.0", &home)),
+        version: "1.0.0".into(),
+        home: "/home/deck".into(),
+    };
+    let ready = Ready::new();
+    ready.set();
+    let plugin = plugin(Rc::new(about), ready);
+    let call = |name: &str, args: &Value| {
+        let args = args.as_array().unwrap().clone();
+        plugin.call(name, args).unwrap()
+    };
+    clean();
+    assert_eq!(
+        call("get_version", &json!([])),
+        json!({"ok": true, "version": "1.0.0", "home": "/home/deck"})
+    );
+    for (name, args, key, value) in [
+        (
+            "set_sdr_enabled",
+            json!([true, 2]),
+            "sdr_saturation",
+            json!(2.0),
+        ),
+        (
+            "set_sdr_enabled",
+            json!([true, 9.5]),
+            "sdr_saturation",
+            json!(3.0),
+        ),
+        (
+            "set_sdr_enabled",
+            json!([false]),
+            "sdr_enabled",
+            json!(false),
+        ),
+        (
+            "set_hdr_enabled",
+            json!([true, 1.25]),
+            "hdr_saturation",
+            json!(1.25),
+        ),
+        (
+            "set_hdr_enabled",
+            json!([true, null]),
+            "hdr_saturation",
+            json!(1.25),
+        ),
+        (
+            "set_sdr_saturation",
+            json!([1]),
+            "sdr_saturation",
+            json!(1.0),
+        ),
+        (
+            "set_hdr_saturation",
+            json!([1e308]),
+            "hdr_saturation",
+            json!(1.5),
+        ),
+        (
+            "set_game",
+            json!(["42", " A  game"]),
+            "game",
+            json!({"appid": "42", "name": "A game"}),
+        ),
+        (
+            "set_own_settings",
+            json!([true, "42"]),
+            "games",
+            json!({"42": "A game"}),
+        ),
+        ("forget_game", json!(["42"]), "games", json!({})),
+        (
+            "set_game",
+            json!(["7"]),
+            "game",
+            json!({"appid": "7", "name": "App 7"}),
+        ),
+        ("set_game", json!([""]), "game", json!(null)),
+        ("reset", json!([]), "hdr_enabled", json!(false)),
+        ("get_state", json!([]), "scope", json!("")),
+    ] {
+        let answer = call(name, &args);
+        assert_eq!(answer["ok"], true, "{name} {args}: {answer}");
+        assert_eq!(answer["state"][key], value, "{name} {args}");
+    }
+    let refused = call("set_game", &json!(["0123", ""]));
+    assert_eq!(refused["error"], "invalid game");
+    assert_eq!(refused["state"]["ready"], false, "with the state as it is");
+    clean();
+    let before = st().public.clone();
+    for (name, args) in [
+        ("set_sdr_enabled", json!([])),
+        ("set_sdr_enabled", json!(["yes"])),
+        ("set_hdr_enabled", json!([1])),
+        ("set_hdr_enabled", json!([true, "x"])),
+        ("set_sdr_saturation", json!([true])),
+        ("set_hdr_saturation", json!([null])),
+        ("set_game", json!([5])),
+        ("set_own_settings", json!(["on", "1"])),
+        ("forget_game", json!([42])),
+        ("reset", json!([1])),
+    ] {
+        let expected = json!({"ok": false, "error": dk::rpc::UNEXPECTED});
+        assert_eq!(call(name, &args), expected, "{name} {args}");
+    }
+    assert_eq!(st().public, before);
+    *st() = PluginState::new();
+}
+
 /// The plugin's whole life against the stand-in xprop (tests/diff/x11/xprop, needs python3): start, SDR and HDR on,
 /// then the unload puts every atom back as it was. Linux only.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_screen_is_given_back_on_unload() {
     use crate::control;
-    use crate::state::st;
-    use serde_json::{Value, json};
     use std::time::Duration;
 
     if std::process::Command::new("python3")
@@ -506,10 +628,8 @@ fn the_screen_is_given_back_on_unload() {
         }
         assert_eq!(st().public["reason"], "ready");
         assert!(!dir.0.join("settings").join(leftover).exists());
-        let state = control::set_sdr_enabled(&json!(true), Some(&json!(2.0)))
-            .await
-            .unwrap();
-        assert_eq!(state["sdr_applied"], true);
+        let state = control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+        assert_eq!(state["state"]["sdr_applied"], true);
         let display = x11::display();
         let sdr = &read()[&display]["GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS"][1];
         assert_eq!(
@@ -517,9 +637,7 @@ fn the_screen_is_given_back_on_unload() {
             &json!((2.0f32).to_bits().to_string()),
             "wide mapping: 200% is 2.0"
         );
-        control::set_hdr_enabled(&json!(true), Some(&json!(1.3)))
-            .await
-            .unwrap();
+        control::set_hdr_enabled((true, Some(1.3))).await.unwrap();
         tokio::time::sleep(Duration::from_millis(1500)).await;
         assert_eq!(st().public["hdr_applied"], true, "{:?}", st().public);
         let look = read()[&display]["GAMESCOPE_COLOR_LOOK_PQ"][1].clone();
@@ -533,14 +651,12 @@ fn the_screen_is_given_back_on_unload() {
             serde_json::from_slice::<Value>(&data).unwrap()["sdr_saturation"].clone()
         };
         for step in [1.5, 1.6, 1.7] {
-            control::set_sdr_saturation(&json!(step)).await.unwrap();
+            control::set_sdr_saturation((step,)).await.unwrap();
             tokio::time::sleep(Duration::from_millis(50)).await;
             assert_eq!(saved(), 2.0, "a moving slider is not saved");
         }
         tokio::time::sleep(Duration::from_millis(1000)).await;
         assert_eq!(saved(), 1.7);
-        let refused = control::set_hdr_saturation(&json!("x")).await.unwrap_err();
-        assert_eq!(refused.0, "saturation must be a finite number");
         control::unload().await;
         control::uninstall().await;
     });
@@ -569,14 +685,12 @@ fn stopped_during<A, B>(
     sleep_before: bool,
     before: impl FnOnce() -> A,
     change: impl FnOnce() -> B,
-) -> Option<(serde_json::Value, serde_json::Value)>
+) -> Option<(Value, Value)>
 where
     A: Future<Output = ()>,
     B: Future<Output = ()> + 'static,
 {
     use crate::control;
-    use crate::state::st;
-    use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
     use std::time::Duration;
 
@@ -650,8 +764,8 @@ where
 
 /// gamescope's atoms before the plugin, with a look of somebody else's.
 #[cfg(target_os = "linux")]
-fn theirs() -> serde_json::Value {
-    serde_json::json!({
+fn theirs() -> Value {
+    json!({
         "GAMESCOPE_FOCUSED_APP": ["CARDINAL", "0"],
         "GAMESCOPE_DISPLAY_IS_EXTERNAL": ["CARDINAL", "0"],
         "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS": ["CARDINAL", (-1.0f32).to_bits().to_string()],
@@ -663,7 +777,6 @@ fn theirs() -> serde_json::Value {
 #[test]
 fn a_stop_during_the_first_look_gives_the_old_look_back() {
     use crate::control;
-    use serde_json::json;
 
     let stopped = stopped_during(
         "stop-look",
@@ -672,8 +785,7 @@ fn a_stop_during_the_first_look_gives_the_old_look_back() {
         false,
         async || {},
         async || {
-            let (on, value) = (json!(true), json!(1.3));
-            control::set_hdr_enabled(&on, Some(&value)).await.unwrap();
+            control::set_hdr_enabled((true, Some(1.3))).await.unwrap();
         },
     );
     if let Some((x11, _)) = stopped {
@@ -685,7 +797,6 @@ fn a_stop_during_the_first_look_gives_the_old_look_back() {
 #[test]
 fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
     use crate::control;
-    use serde_json::json;
 
     let stopped = stopped_during(
         "stop-game",
@@ -693,17 +804,16 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
         "2",
         false,
         async || {
-            let (on, off) = (json!(true), json!(false));
-            let value = json!(2.0);
-            control::set_sdr_enabled(&on, Some(&value)).await.unwrap();
-            control::set_game(&json!("42"), &json!("Game"))
-                .await
-                .unwrap();
-            control::set_own_settings(&on, &json!("42")).await.unwrap();
-            control::set_sdr_enabled(&off, None).await.unwrap();
+            control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+            let game = ("42".to_owned(), "Game".to_owned());
+            control::set_game(game).await.unwrap();
+            let own = (true, "42".to_owned());
+            control::set_own_settings(own).await.unwrap();
+            control::set_sdr_enabled((false, None)).await.unwrap();
         },
         async || {
-            control::set_game(&json!(""), &json!("")).await.unwrap();
+            let none = (String::new(), String::new());
+            control::set_game(none).await.unwrap();
         },
     );
     if let Some((_, saved)) = stopped {
@@ -717,7 +827,6 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
 #[test]
 fn a_stop_during_an_in_flight_sdr_rpc_waits_and_restores_the_atom() {
     use crate::control;
-    use serde_json::json;
 
     // 0.15s delay BEFORE fake xprop writes the atom fits inside UNLOAD_XPROP_TIMEOUT_MS (250ms),
     // so unload() must wait for MUTATION and restore the atom after the in-flight RPC finishes;
@@ -729,8 +838,7 @@ fn a_stop_during_an_in_flight_sdr_rpc_waits_and_restores_the_atom() {
         true,
         async || {},
         async || {
-            let (on, value) = (json!(true), json!(2.0));
-            control::set_sdr_enabled(&on, Some(&value)).await.unwrap();
+            control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
         },
     );
     if let Some((x11, _)) = stopped {

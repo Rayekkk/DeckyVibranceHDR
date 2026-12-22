@@ -2,7 +2,7 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! What the plugin remembers while it runs, and what its sliders mean (vibrance_state.py).
+//! What the plugin remembers while it runs, and what its sliders mean.
 //!
 //! The number on the slider means the same thing on every machine: 1.0 is neutral, up is more saturated. What it maps
 //! to on gamescope does not (see panel.rs). HDR is the plugin's own LUT, so its ceiling is where the maths stops
@@ -26,40 +26,13 @@ pub const HDR_SOFT_LIMIT: f64 = 1.3;
 pub const SAT_DEFAULT: f64 = 1.0;
 pub const MAX_GAMES: usize = 200;
 
-/// DEFAULT_SETTINGS (control::KEYS gives their order).
-pub fn default_setting(key: &str) -> Value {
-    match key {
-        "sdr_enabled" | "hdr_enabled" => Value::Bool(false),
-        _ => json!(SAT_DEFAULT),
-    }
-}
-
-/// vibrance_state.Refused: a change the plugin cannot make now; its text is shown to the user.
-#[derive(Debug)]
-pub struct Refused(pub String);
-
-impl From<Refused> for dk::Error {
-    fn from(refused: Refused) -> Self {
-        dk::Error::new("Refused", refused.0).into_refusal()
-    }
-}
-
-/// vibrance_state.clamp: a finite number (not a bool) put within lo..hi.
-pub fn clamp(v: &Value, lo: f64, hi: f64) -> Result<f64, Refused> {
-    let Some(x) = v.as_f64().filter(|x| x.is_finite()) else {
-        return Err(Refused("saturation must be a finite number".into()));
-    };
-    let x = if lo > x { lo } else { x };
-    Ok(if hi < x { hi } else { x })
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Look {
     Sdr,
     Hdr,
 }
 
-/// One row of vibrance_effects.LOOKS: what tells the two looks apart.
+/// What tells the two looks apart.
 pub struct LookSpec {
     pub atom: &'static str,
     pub encoding: Encoding,
@@ -103,13 +76,12 @@ impl Look {
     }
 }
 
-/// The bookkeeping of one look (`state.<x>_look_path`, _baseline, _slot, the generation and look_failures).
+/// The bookkeeping of one look.
 #[derive(Default)]
 pub struct LookState {
     pub path: Option<String>,
     pub baseline: Option<String>,
     pub slot: u8,
-    /// hdr_generation for HDR, sdr_look_generation for SDR
     pub generation: u64,
     pub failures: u32,
 }
@@ -147,7 +119,7 @@ pub struct PluginState {
     pub game: Option<(String, String)>,
 }
 
-/// vibrance_panel's cache key: ("edid", path, identity) or ("external", external, path, identity).
+/// What the panel was configured from; the same again needs no new look at it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PanelKey {
     pub external: Option<bool>,

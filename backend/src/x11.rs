@@ -2,7 +2,7 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! Talking to gamescope: its X servers and the root-window atoms on them (vibrance_x11.py).
+//! Talking to gamescope: its X servers and the root-window atoms on them.
 //!
 //! Every read and write goes through xprop, the one X client every gamescope session ships, run by dk::process (the
 //! system's libraries, a timeout). Under an emulator (an x86-64 backend under FEX) it is the host's native xprop.

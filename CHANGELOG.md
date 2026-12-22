@@ -2,6 +2,12 @@
 
 All notable changes to Decky Vibrance HDR, newest first.
 
+## [Unreleased]
+
+### 🔧 Changed
+
+- **Panel:** the message of an unexpected error no longer names an internal error type.
+
 ## [2.0.0] - 2026-12-15
 
 ### 🔧 Changed

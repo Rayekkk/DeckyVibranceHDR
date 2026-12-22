@@ -53,7 +53,7 @@ pub fn white_point(blob: &[u8]) -> (f64, f64) {
     (x, y)
 }
 
-/// Err: a truncated block (Python's ValueError).
+/// Err: a truncated block.
 fn cta_collection_pq(block: &[u8], start: usize, end: usize) -> Result<bool, ()> {
     let mut pos = start;
     while pos < end {
