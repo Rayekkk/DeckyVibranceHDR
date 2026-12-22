@@ -660,6 +660,35 @@ fn a_game_gets_its_own_values_and_leaving_it_brings_the_everyday_ones_back() {
     });
 }
 
+/// Another program's value, set while SDR is off, is what comes back after a game or a forgotten game switched SDR on.
+#[test]
+fn a_value_set_while_sdr_is_off_comes_back_after_a_game() {
+    let life = Life::new("game-foreign", WIDE);
+    life.run(async {
+        start().await;
+        play("42").await;
+        own(true, "42").await.unwrap();
+        sdr_on(2.0).await;
+        play("").await;
+        assert_eq!(life.atom(SDR), float(0.4));
+        life.set(SDR, float(0.7));
+        play("42").await;
+        assert_eq!(life.atom(SDR), float(2.0));
+        play("").await;
+        assert_eq!(life.atom(SDR), float(0.7));
+
+        // now the everyday settings have SDR on, and the game's have it off
+        sdr_on(2.0).await;
+        play("42").await;
+        set_sdr_enabled((false, None)).await.unwrap();
+        life.set(SDR, float(0.6));
+        forget("42").await.unwrap();
+        assert_eq!(life.atom(SDR), float(2.0));
+        set_sdr_enabled((false, None)).await.unwrap();
+        assert_eq!(life.atom(SDR), float(0.6));
+    });
+}
+
 #[test]
 fn game_changes_that_make_no_sense_are_refused() {
     let life = Life::new("refusals", WIDE);
@@ -1266,6 +1295,7 @@ fn a_call_broken_off_anywhere_leaves_nothing_half_done() {
             for step in 0.. {
                 let name = format!("{before:?} {playing} {call}, step {step}");
                 prepare().await;
+                let prepared = left();
                 trial::panic_at(step);
                 let answer = tokio::spawn(act(call)).await;
                 settle().await;
@@ -1276,6 +1306,10 @@ fn a_call_broken_off_anywhere_leaves_nothing_half_done() {
                 }
                 let checked = caught(async {
                     said(&name).await;
+                    if ["own off", "forget"].contains(&call) {
+                        let gone = st().games.is_empty();
+                        assert!(gone || left() == prepared, "{name}: half forgotten");
+                    }
                     if let Err(e) = act(call).await {
                         assert!(call == "forget" && e.is_refusal(), "{name}: {e}");
                     }
@@ -1312,21 +1346,33 @@ fn a_call_broken_off_anywhere_leaves_nothing_half_done() {
     assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
 }
 
-/// A panic while connecting and one in a later check do not end the monitor.
+/// A panic while connecting, one in the check of the panel and one in that of the atom do not end the monitor.
 #[test]
 fn the_monitor_goes_on_after_a_panic() {
     let life = Life::new("monitor", WIDE);
     life.save(json!({"sdr_enabled": true, "sdr_saturation": 2.0}));
+    let gamescope = life.gamescope(0.4);
+    life.server(":0", json!({}));
     life.run(async {
-        trial::panic_at(0);
         main().await;
+        settle().await; // the first save would take the panic
+        trial::panic_at(0);
+        life.server(":0", gamescope);
         until("the panic while connecting", trial::panicked).await;
         assert!(!st().b("ready"));
-        settle().await; // the first save would take the next panic
         trial::panic_at(0);
-        SLEPT.store(10, Ordering::SeqCst); // a wake-up brings the check forward
-        until("the panic in a check", trial::panicked).await;
+        SLEPT.store(10, Ordering::SeqCst); // a wake-up brings the check of the panel forward
+        until("the panic in the panel's check", trial::panicked).await;
+        assert!(!st().b("ready"));
         SLEPT.store(20, Ordering::SeqCst);
-        until("applied", || life.atom(SDR) == float(2.0)).await;
+        until("ready", || st().b("ready")).await;
+        drop(MUTATION.lock().await);
+        stop_reassert();
+        settle().await;
+        assert_eq!(life.atom(SDR), float(2.0));
+        trial::panic_at(0); // the atom's check comes before the panel's next one
+        until("the panic in the atom's check", trial::panicked).await;
+        life.set(SDR, float(0.7));
+        until("put back", || life.atom(SDR) == float(2.0)).await;
     });
 }

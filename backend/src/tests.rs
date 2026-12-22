@@ -196,6 +196,7 @@ fn the_edid_reads_as_python_reads_it() {
 
 #[test]
 fn settings_are_written_as_python_writes_them() {
+    let _builds = builds();
     let value = dk::json::parse(SETTINGS_JSON.as_bytes(), None).unwrap();
     assert_eq!(
         format!("{}\n", dk::json::dumps(&value, Some(1))),
@@ -445,6 +446,7 @@ fn a_lut_killed_or_out_of_space_at_any_step_leaves_a_whole_table() {
 
 #[test]
 fn settings_survive_a_full_disk_and_a_kill_at_any_step() {
+    let _builds = builds();
     let dir = Scratch::new("settings-faults");
     let path = dir.0.join("settings.json");
     let values = |sdr: f64| {
