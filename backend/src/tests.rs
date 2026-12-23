@@ -5,6 +5,7 @@
 //! What reaches the display or the disk, checked against the Python plugin's own output (golden.rs, written by
 //! tests/golden.py from DeckyVibranceHDR 1.4.0), and the plugin's whole life against a stand-in xprop.
 
+use std::cell::RefCell;
 #[cfg(target_os = "linux")]
 use std::future::Future;
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use std::rc::Rc;
 
 use dk::fs::{fault, sha256, sweep_temp};
 use dk::rpc::Ready;
-use dk::update::{Config, Updates};
+use dk::update::{Channel, Config, Updates};
 use serde_json::{Value, json};
 
 use crate::golden::{EDIDS, LUTS, SDR_SPLIT, SETTINGS_JSON};
@@ -624,6 +625,74 @@ fn calls_take_the_values_the_panel_sends() {
     }
     assert_eq!(st().public, before);
     *st() = PluginState::new();
+}
+
+/// The update calls answer what the updater answers, for the channel and version the panel sent. An installed version
+/// that is no release number ends every check before it would ask GitHub; the updater keeps an answer per channel, so
+/// asking it again shows which one the call was for.
+#[test]
+fn update_calls_answer_for_the_channel_and_version_asked() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    for (name, args, channel, made) in [
+        (
+            "check_for_updates",
+            json!([]),
+            Channel::Stable,
+            &["check"][..],
+        ),
+        (
+            "check_for_updates",
+            json!(["beta"]),
+            Channel::Beta,
+            &["check"],
+        ),
+        (
+            "perform_update",
+            json!(["1.0.1"]),
+            Channel::Stable,
+            &["check", "download"],
+        ),
+        (
+            "perform_update",
+            json!(["1.0.1-pre.1", "beta"]),
+            Channel::Beta,
+            &["check", "download"],
+        ),
+        // refused for the version asked for, before any check
+        (
+            "perform_update",
+            json!(["newest", "beta"]),
+            Channel::Beta,
+            &["download"],
+        ),
+    ] {
+        let events = Rc::new(RefCell::new(vec![]));
+        let heard = events.clone();
+        let config = Config::new(REPOSITORY, "D", "D", "unknown", &std::env::temp_dir());
+        let about = Rc::new(About {
+            updates: Updates::new(config)
+                .on_event(move |event, _| heard.borrow_mut().push(event.to_owned())),
+            version: "unknown".into(),
+            home: "/home/deck".into(),
+        });
+        let ready = Ready::new();
+        ready.set();
+        let answer = plugin(about.clone(), ready)
+            .call(name, args.as_array().unwrap().clone())
+            .unwrap();
+        assert_eq!(*events.borrow(), made, "{name} {args}: {answer}");
+        let kept = runtime.block_on(about.updates.check_in(channel, false));
+        assert_eq!(answer["ok"], false, "{name} {args}: {answer}");
+        assert_eq!(answer["error"], kept["error"], "{name} {args}");
+        if made.contains(&"check") {
+            assert_eq!(*events.borrow(), made, "{name} {args}: another channel");
+        }
+        if name == "check_for_updates" {
+            assert_eq!(answer, kept, "{args}");
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
