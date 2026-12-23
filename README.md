@@ -41,7 +41,7 @@ gamescope restarts.
 |---|---|
 | **Device** | A handheld with a built-in screen. Tested on the **Legion Go 2**, **Legion Go S** and **Odin 3** |
 | **System** | SteamOS, or another system with gamescope's Game Mode, such as Armada |
-| **Plugin loader** | [Decky Loader](https://decky.xyz), a current version |
+| **Plugin loader** | The newest stable [Decky Loader](https://decky.xyz) |
 | **HDR slider** | Shown unless the plugin finds that the screen does not support HDR. The Legion Go S screen does not |
 
 Version 2.0.0 has been tested only on the Legion Go 2 so far; the Legion Go S and Odin 3 were tested with 1.4.0.

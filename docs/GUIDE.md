@@ -32,7 +32,7 @@ an external display is active and return when the built-in screen is active agai
 | Requirement | Details |
 |---|---|
 | Environment | SteamOS or a compatible gamescope-based Game Mode, driving the built-in screen |
-| Plugin loader | [Decky Loader](https://decky.xyz), a current version |
+| Plugin loader | The newest stable [Decky Loader](https://decky.xyz) |
 | Display interfaces | gamescope's color controls and `xprop`; panel metadata determines the SDR mapping and HDR availability |
 | Privileges | Runs as the normal user; no root flag is required |
 
