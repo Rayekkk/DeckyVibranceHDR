@@ -660,6 +660,32 @@ fn a_game_gets_its_own_values_and_leaving_it_brings_the_everyday_ones_back() {
     });
 }
 
+/// A reloaded panel reports the running game anew, and own settings can be asked for twice.
+#[test]
+fn a_game_reported_again_keeps_the_values_set_since_it_started() {
+    let life = Life::new("game-again", WIDE);
+    life.run(async {
+        start().await;
+        sdr_on(2.0).await;
+        play("42").await;
+        own(true, "42").await.unwrap();
+        sdr_to(2.5).await;
+        let kept = |after: &str| {
+            assert_eq!(st().f("sdr_saturation"), 2.5, "{after}");
+            assert_eq!(life.atom(SDR), float(2.5), "{after}");
+            let saved = life.saved();
+            assert_eq!(saved["games"]["42"]["sdr_saturation"], 2.5, "{after}");
+            assert_eq!(saved["sdr_saturation"], 2.0, "{after}");
+        };
+        play("42").await;
+        settle().await;
+        kept("reported again");
+        own(true, "42").await.unwrap();
+        settle().await;
+        kept("switched on again");
+    });
+}
+
 /// Another program's value, set while SDR is off, is what comes back after a game or a forgotten game switched SDR on.
 #[test]
 fn a_value_set_while_sdr_is_off_comes_back_after_a_game() {
