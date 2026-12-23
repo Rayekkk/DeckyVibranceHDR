@@ -197,12 +197,14 @@ Desktop Mode and back.
 
 Version 2.0.0 was tested on the Legion Go 2 only, with SteamOS 3.9.10 and Decky 4.0.0: the update from 1.4.0 with a
 game's own settings kept, both sliders, a game running in HDR with its own settings, sleep and wake with and without a
-game, removing the plugin during a change, a Decky restart and crash, Desktop Mode and back, and a restart of the
-console. These tests read the gamescope properties the plugin sets; the picture itself was not judged by eye.
+game, removing the plugin during a change, a crash of the plugin in a game with its own SDR settings, a Decky restart
+and crash, Desktop Mode and back, and a restart of the console. These tests read the gamescope properties the plugin
+sets; the picture itself was not judged by eye.
 
-Some situations were only simulated on that console: docking, by changing the gamescope property that reports an
-external display; a standard-gamut panel, by pointing gamescope's EDID property at another panel's data; another program
-overwriting the SDR value; and a damaged, empty or unreadable settings file.
+Some situations were only simulated on that console: docking, also at the start after a crash, by changing the
+gamescope property that reports an external display; a standard-gamut panel, by pointing gamescope's EDID property at
+another panel's data; another program overwriting the SDR value, also after a crash; and a damaged, empty or
+unreadable settings file.
 
 A user [reported](https://github.com/Rayekkk/DeckyVibranceHDR/issues/1)
 that SDR and HDR work on the Ally X20 too. Other devices have not been tested, and the colours were not measured with a
