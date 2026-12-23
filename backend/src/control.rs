@@ -109,7 +109,7 @@ impl Event {
     }
 }
 
-/// state.tasks, workers, jobs, due and resume_event.
+/// The running tasks; the worker of each component, its newest job and when that is due; the wake-up from a suspend.
 #[derive(Default)]
 struct Sched {
     next: u64,

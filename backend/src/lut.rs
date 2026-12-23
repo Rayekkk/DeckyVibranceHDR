@@ -341,7 +341,7 @@ pub fn validate(
             "saturation must be a finite nonnegative number".into(),
         ));
     }
-    // saturate((0, 0, 0), ...) builds the G22 matrices, which check the white point
+    // building the G22 matrices checks the white point
     if encoding == Encoding::G22 && saturation != 1.0 {
         g22_matrices(white)?;
     }
