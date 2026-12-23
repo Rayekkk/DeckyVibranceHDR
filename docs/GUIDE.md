@@ -304,23 +304,24 @@ ordering) and the build and check scripts. `main.py`, `rollup.config.js` and a f
 
 GitHub Actions runs the backend tests on Linux, then the
 type check, dependency audit, panel tests, build and package with Node.js 24. On a tag build the package fails unless the tag, `plugin.json`,
-`package.json`, the lockfile and the newest CHANGELOG release agree. It uploads the
+`package.json`, `backend/Cargo.toml`, their lockfiles and the newest CHANGELOG release agree. It uploads the
 ZIP as a build artifact; on a tag it also makes a draft release.
 
-**Releasing.** The in-plugin updater looks only at the latest published GitHub
-release and needs exactly one asset named `DeckyVibranceHDR-<version>.zip`, whose
-size and SHA-256 GitHub reports. It never falls back to an older release. Versions
+**Releasing.** On **Stable** the in-plugin updater looks only at the latest published GitHub
+release; on **Beta** also at the pre-releases tagged `X.Y.Z-pre.N` among the last 10 releases. A release
+needs exactly one asset named `DeckyVibranceHDR-<version>.zip`, whose size and SHA-256 GitHub reports. Versions
 1.0.0 to 1.2.0 also require `lego_updater.py` in that ZIP, so it stays in the package.
 
 1. Run `npm version <version> --no-git-tag-version` (it updates `package.json` and
-   `package-lock.json`), set the same version in `plugin.json`, date the CHANGELOG
-   entry and, after a device pass, update the version named in
-   [What was tested](#what-was-tested).
+   `package-lock.json`), set the same version in `plugin.json` and `backend/Cargo.toml`, run
+   `cargo update --workspace` in `backend/` (for `Cargo.lock`), date the CHANGELOG entry
+   and, after a device pass, update the version named in [What was tested](#what-was-tested).
 2. Commit and run `npm run check` on that commit.
 3. Tag the commit `<version>` (for example `1.2.0`) and push the tag. CI fails if it differs from
    `plugin.json` or the newest CHANGELOG heading; otherwise it makes a draft release with the ZIP and
    its `.sha256`.
-4. Install the draft's ZIP on a device, test it and publish the draft (not as a prerelease).
+4. Install the draft's ZIP on a device, test it and publish the draft. Keep its pre-release mark as CI set it: on for
+   `X.Y.Z-pre.N`, off for a full release; with the wrong one the updater does not offer it.
 
 ## Credits
 
