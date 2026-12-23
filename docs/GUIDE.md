@@ -175,8 +175,9 @@ newer full release is out.
 
 ### Uninstalling
 
-Press **Back to defaults** first, then remove the plugin in **Decky Settings → Plugins**. Decky Loader can stop a
-plugin before its shutdown runs ([decky-loader#975](https://github.com/SteamDeckHomebrew/decky-loader/issues/975));
+With no game running, turn every **Enabled** switch off, then remove the plugin in **Decky Settings → Plugins**. The
+sliders keep their values for a later installation; in a game with its own settings the switches would change only
+that game's. Decky Loader can stop a plugin before its shutdown runs ([decky-loader#975](https://github.com/SteamDeckHomebrew/decky-loader/issues/975));
 after disabling or uninstalling, the colours can then stay until gamescope restarts.
 
 ## What was tested

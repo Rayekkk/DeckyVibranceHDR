@@ -32,7 +32,8 @@ DeckyVibranceHDR does not turn HDR on. It only changes colors in games that alre
 
 **Safety:** the plugin changes only how gamescope draws colors on the built-in screen, never the panel firmware or an
 external display, and it runs without root. Turning **Enabled** off restores the display setting it found. Decky can stop
-the plugin before it cleans up, so press **Back to defaults** before uninstalling, or the colors stay until gamescope restarts.
+the plugin before it cleans up, so turn every **Enabled** switch off before uninstalling, or the colors can stay until
+gamescope restarts.
 
 ## Requirements
 
@@ -89,7 +90,7 @@ Plugins from the official store stay installed, but get no update offers while t
 ### Updating and uninstalling
 
 - **Update:** open **About → Check for updates** and choose **Update to &lt;version&gt;**. Nothing is installed without your confirmation. Your settings stay.
-- **Uninstall:** press **Back to defaults**, then remove the plugin in **Decky Settings → Plugins**.
+- **Uninstall:** with no game running, turn every **Enabled** switch off, then remove the plugin in **Decky Settings → Plugins**.
 
 ## Quick start
 
