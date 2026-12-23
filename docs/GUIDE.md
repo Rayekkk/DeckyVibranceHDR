@@ -20,7 +20,7 @@ saved choices. Enabled settings continue working while the Quick Access Menu is 
 | **Enabled** | Turns each effect on or off independently and releases its display adjustment when switched off |
 | **Own settings for &lt;game&gt;** | Shown under **This game** while a game runs: gives it its own SDR and HDR settings, applied when it starts; your everyday settings return when it ends |
 | **Games with their own settings** | Lists those games; **Forget** deletes a game's own settings |
-| **Back to defaults** | Switches both effects off and returns both sliders to 100% (while a game's own settings are in use, only that game's) |
+| **Back to defaults** | Switches both effects off and returns both sliders to 100% (while a game's own settings are in use, only that game's). Other games with their own settings keep them |
 | **About** | Version, author and license; its **Updates** section checks for a release and downloads its installable ZIP, and keeps progress and results when the menu is reopened |
 
 The menu explains clipping limits and failed changes. Background checks reapply
@@ -94,7 +94,8 @@ gamescope's native-gamut default. So does an SDR value that a crashed plugin lef
 on screen, at the next start with SDR off or on an external display.
 
 **Back to defaults** switches both effects off and sets both sliders to 100%;
-while a game's own settings are in use, only those are reset. It also cancels older changes that have not yet been sent. Restoration failures
+while a game's own settings are in use, only those are reset. Other games with their
+own settings always keep them. It also cancels older changes that have not yet been sent. Restoration failures
 stay visible and are retried while the plugin is running.
 
 ### Status and recovery

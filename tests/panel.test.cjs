@@ -387,7 +387,7 @@ test('cancelling the dialog keeps the game its settings and puts the toggle back
   assert.notEqual(after.key, own.key, 'remounted: the switch had already moved on screen');
 });
 
-test('the reset says when it is the game\'s only, and a refused forget shows under its game', async () => {
+test('the reset says what it does and which settings it leaves, and a refused forget shows under its game', async () => {
   const modals = [];
   const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });
   h.render();
@@ -397,7 +397,8 @@ test('the reset says when it is the game\'s only, and a refused forget shows und
   await settle();
   const button = text => all(h.render()).find(n => n.type === 'ButtonItem' && String([n.props.children].flat().join('')).includes(text));
   const alert = node => all(node).find(n => n.props?.role === 'alert')?.props.children;
-  assert.equal(button('Back to defaults').props.description, "Only this game's settings are reset.");
+  const reset = () => button('Back to defaults').props.description;
+  assert.equal(reset(), 'Turns both effects off and sets both sliders to 100%, for this game only.');
   button('Counter-Strike 2').props.onClick();
   modals[0].props.onOK();
   await settle();
@@ -405,7 +406,11 @@ test('the reset says when it is the game\'s only, and a refused forget shows und
   await settle();
   assert.equal(alert(button('Counter-Strike 2')), 'that game has no settings of its own');
   assert.equal(alert(button('Elden Ring')), undefined);
-  assert.equal(button('Back to defaults').props.description, undefined);
+  assert.equal(reset(), 'Turns both effects off and sets both sliders to 100%. Games with their own settings keep them.');
+  await show(h);
+  assert.equal(reset(), 'Turns both effects off and sets both sliders to 100%.');
+  await show(h, { hdr_supported: false, games });
+  assert.equal(reset(), 'Turns the effect off and sets its slider to 100%. Games with their own settings keep them.');
 });
 
 test('a refused game report is sent again; a blip, a throwing router and an unloaded plugin send nothing', async () => {

@@ -20,6 +20,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 **Panel**
 
+- **Back to defaults** says what it turns off and that games with their own settings keep them.
 - The message of an unexpected error no longer names an internal error type.
 
 **Plugin**

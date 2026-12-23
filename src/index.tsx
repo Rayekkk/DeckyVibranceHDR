@@ -430,7 +430,9 @@ const Content: FC = () => {
       <PanelSection title="Reset">
         <PanelSectionRow>
           <ActionButton
-            description={why("reset", state.scope ? "Only this game's settings are reset." : undefined)}
+            description={why("reset", (state.hdr_supported ? "Turns both effects off and sets both sliders to 100%"
+              : "Turns the effect off and sets its slider to 100%") + (state.scope ? ", for this game only."
+              : Object.keys(state.games ?? {}).length > 0 ? ". Games with their own settings keep them." : "."))}
             onClick={() => queue.write("reset", resetAll, {
               patch: { sdr_enabled: false, hdr_enabled: false, sdr_saturation: 1, hdr_saturation: 1 },
               supersedes: ["sdr_saturation", "hdr_saturation", "sdr-toggle", "hdr-toggle"] })}
