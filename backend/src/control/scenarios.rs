@@ -844,6 +844,35 @@ fn values_left_by_a_killed_plugin_are_not_taken_for_gamescopes() {
     });
 }
 
+/// gamescope's socket is out of reach while the plugin connects, so SDR is on but not applied yet: what a killed plugin
+/// left on the atom is not taken for gamescope's when SDR is asked for again.
+#[test]
+fn a_leftover_is_not_taken_for_gamescopes_after_a_connect_that_could_not_apply() {
+    let life = Life::new("leftover-late", WIDE);
+    life.save(json!({"sdr_enabled": true, "sdr_saturation": 2.0}));
+    life.set(SDR, float(2.0));
+    let (sockets, away) = (life.path("sockets"), life.path("sockets-away"));
+    life.run(async {
+        main().await;
+        // connect() knows the session as soon as it holds the lock, and applies SDR some xprop calls later
+        while MUTATION.try_lock().is_ok() {
+            tokio::task::yield_now().await;
+        }
+        std::fs::rename(&sockets, &away).unwrap();
+        until("ready", || st().b("ready")).await;
+        drop(MUTATION.lock().await);
+        stop_reassert();
+        let error = "waiting for gamescope before applying SDR";
+        assert_eq!(shown("sdr_error"), error);
+        std::fs::rename(&away, &sockets).unwrap();
+
+        sdr_on(2.5).await;
+        assert_eq!(life.atom(SDR), float(2.5));
+        both_off().await;
+        assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+    });
+}
+
 #[test]
 fn settings_that_cannot_be_read_are_never_overwritten() {
     let life = Life::new("unread", WIDE);
@@ -1023,6 +1052,27 @@ fn a_write_that_arrived_though_it_failed_is_taken_back() {
         life.fail_writes(None);
         hdr_on(1.3).await;
         life.set(ATOM_LOOK_PQ, text(&life.other_table()));
+        both_off().await;
+        life.untouched();
+    });
+}
+
+/// Neither the write nor the one that takes it back is known to have worked, and SDR is off: the value on the atom may
+/// still be the plugin's, so switching SDR on again does not take it for somebody else's.
+#[test]
+fn a_write_that_arrived_and_could_not_be_taken_back_is_still_ours() {
+    let life = Life::new("arrived-stays", WIDE);
+    life.run(async {
+        start().await;
+        life.fail_writes(Some(SDR));
+        sdr_on(2.0).await;
+        life.set(SDR, float(2.0));
+        both_off().await;
+        assert_eq!(life.atom(SDR), float(2.0), "could not be taken back");
+        life.fail_writes(None);
+
+        sdr_on(2.5).await;
+        assert_eq!(life.atom(SDR), float(2.5));
         both_off().await;
         life.untouched();
     });
