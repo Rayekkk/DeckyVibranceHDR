@@ -1574,7 +1574,9 @@ async fn adopt_session(identity: Option<x11::Identity>) -> bool {
                 "{LOG} SDR {:.3} left by a plugin that was killed",
                 live.unwrap_or_default()
             );
-            st().last_sdr_attempted = live;
+            let mut s = st();
+            s.last_sdr_written = live; // still ours when the first write of a new value fails
+            s.last_sdr_attempted = live;
         }
         if enabled && (previous.is_none() || identity.is_none()) {
             info!("{LOG} SDR was already on; no baseline to keep");

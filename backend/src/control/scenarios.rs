@@ -976,6 +976,34 @@ fn a_value_left_before_it_was_saved_goes_too() {
     });
 }
 
+/// Killed in a game with 2.0 and started with 2.5 everyday, which gamescope does not take: 2.0 is still ours.
+#[test]
+fn a_value_left_by_a_killed_plugin_is_ours_until_a_new_one_is_written() {
+    let life = Life::new("leftover-refused", WIDE);
+    life.run(async {
+        for switched_off in [true, false] {
+            start().await;
+            sdr_on(2.5).await;
+            play("42").await;
+            own(true, "42").await.unwrap();
+            sdr_to(2.0).await;
+            killed().await;
+            life.fail_writes(Some(SDR));
+            start().await;
+            assert_eq!(life.atom(SDR), float(2.0));
+            assert_eq!(shown("sdr_error"), "could not write SDR to gamescope");
+            life.fail_writes(None);
+            if switched_off {
+                set_sdr_enabled((false, None)).await.unwrap();
+                assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+            }
+            unload().await;
+            assert_eq!(life.atom(SDR), float(-1.0), "switched off: {switched_off}");
+            *st() = PluginState::new();
+        }
+    });
+}
+
 /// What somebody else set is theirs, also when it is what the plugin's own settings would give.
 #[test]
 fn a_value_somebody_else_set_after_the_plugin_was_killed_stays() {
