@@ -7,14 +7,15 @@
 
     xprop -root                                     every atom of $DISPLAY's root window
     xprop -root NAME...                             those atoms ("NAME:  not found." for a missing one)
-    xprop -root -f NAME 32c|8u -set NAME VALUE      sets one (CARDINAL or UTF8_STRING)
+    xprop -root -remove NAME... -f NAME 32c|8u -set NAME VALUE...
+                                                    removes those atoms, then sets these (CARDINAL or UTF8_STRING)
 
 The X servers are a JSON file, which writes keep up to date: ~/.fake-x11.json when there is one, else x11.json
 beside this program:
 {":0": {"NAME": ["CARDINAL", "1065353216"], "PATH": ["UTF8_STRING", "\\"/a.cube\\""]}}, values as xprop prints them.
 A display missing from it cannot be opened (exit 1, as xprop); one set to "hang" never answers. Every write is logged
 to $DRL_DIFF_PROGRAMS (one JSON list a line), as diff.py's stand-ins log their runs; reads are not, since the plugin's
-monitor reads on its own clock.
+monitor reads on its own clock, and neither is the plugin's own mark, which 1.4.0 does not have.
 """
 
 import fcntl
@@ -26,6 +27,7 @@ import time
 HOME_STATE = os.path.join(os.path.expanduser("~"), ".fake-x11.json")
 STATE = (HOME_STATE if os.path.isfile(HOME_STATE)
          else os.path.join(os.path.dirname(os.path.abspath(__file__)), "x11.json"))
+MARK = "DECKY_VIBRANCE_HDR_SDR"
 
 
 def quoted(text):
@@ -47,7 +49,7 @@ def quoted(text):
 def main(argv):
     if not argv or argv[0] != "-root":
         sys.exit("only -root is faked")
-    args, formats, sets, names = argv[1:], {}, [], []
+    args, formats, sets, removed, names = argv[1:], {}, [], [], []
     while args:
         if args[0] == "-f":
             formats[args[1]] = args[2]
@@ -55,6 +57,9 @@ def main(argv):
         elif args[0] == "-set":
             sets.append((args[1], args[2]))
             args = args[3:]
+        elif args[0] == "-remove":
+            removed.append(args[1])
+            args = args[2:]
         else:
             names.append(args.pop(0))
     display = os.environ.get("DISPLAY", "")
@@ -68,14 +73,17 @@ def main(argv):
         if not isinstance(atoms, dict):
             sys.stderr.write(f"xprop:  unable to open display '{display}'\n")
             sys.exit(1)
-        if sets:
+        if sets or removed:
+            for name in removed:
+                atoms.pop(name, None)
             for name, value in sets:
                 kind = formats.get(name, "")
                 atoms[name] = ["CARDINAL", str(int(value))] if kind == "32c" else ["UTF8_STRING", quoted(value)]
             log = os.environ.get("DRL_DIFF_PROGRAMS")
-            if log:
+            argv = [a for name, value in sets if name != MARK for a in ("-f", name, formats[name], "-set", name, value)]
+            if log and argv:
                 with open(log, "a", encoding="utf-8") as out:
-                    out.write(json.dumps(["xprop", f"DISPLAY={display}", *argv]) + "\n")
+                    out.write(json.dumps(["xprop", f"DISPLAY={display}", "-root", *argv]) + "\n")
             f.seek(0)
             f.truncate()
             json.dump(servers, f, indent=1, ensure_ascii=False)

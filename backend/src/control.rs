@@ -1566,11 +1566,19 @@ async fn adopt_session(identity: Option<x11::Identity>) -> bool {
         let s = st();
         (s.b("sdr_enabled"), s.b("sdr_applied"), s.last_sdr_attempted)
     };
-    if enabled && (previous.is_none() || identity.is_none()) {
-        info!("{LOG} SDR was already on; no baseline to keep");
-    } else if !applied && attempted.is_none() {
-        let live = x11::read_float_atom(ATOM_SDR_WIDENESS).await;
-        if sdr_foreign(live, &ours) {
+    if !applied && attempted.is_none() {
+        let (live, left) = x11::read_marked_sdr().await;
+        if left {
+            // ours again, so that it is given back when SDR is off or the display external
+            info!(
+                "{LOG} SDR {:.3} left by a plugin that was killed",
+                live.unwrap_or_default()
+            );
+            st().last_sdr_attempted = live;
+        }
+        if enabled && (previous.is_none() || identity.is_none()) {
+            info!("{LOG} SDR was already on; no baseline to keep");
+        } else if !left && sdr_foreign(live, &ours) {
             st().sdr_baseline = live;
             info!("{LOG} SDR baseline {:.3}", live.unwrap_or_default());
         } else if live.is_some() {

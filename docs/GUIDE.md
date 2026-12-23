@@ -90,7 +90,8 @@ it ends. **Games with their own settings** lists them; **Forget** deletes a game
 Turning **Enabled** off releases that effect and restores its captured display
 setting. A newer colour table supplied by another tool is preserved. If SDR was
 already enabled at startup and its earlier baseline is unknown, it returns to
-gamescope's native-gamut default.
+gamescope's native-gamut default. So does an SDR value that a crashed plugin left
+on screen, at the next start with SDR off or on an external display.
 
 **Back to defaults** switches both effects off and sets both sliders to 100%;
 while a game's own settings are in use, only those are reset. It also cancels older changes that have not yet been sent. Restoration failures
@@ -226,6 +227,11 @@ for gamescope.
 | SDR on a wide-gamut panel | `GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS` | The scalar control carries the 100–300% range |
 | SDR on a standard-gamut panel | The same scalar plus `GAMESCOPE_COLOR_LOOK_G22` | The scalar carries 100–200%; a gamma-2.2 colour table carries the rest |
 | HDR | `GAMESCOPE_COLOR_LOOK_PQ` | A PQ colour table adjusts HDR content |
+
+Beside its SDR value the plugin sets a property of its own, `DECKY_VIBRANCE_HDR_SDR`,
+with the same number, and removes it when it gives the value back. gamescope does not
+read it. After a crash it tells the plugin's own value from one that gamescope or
+another program has set since.
 
 Both colour tables keep a **33³ grid**. HDR calculations use PQ-encoded BT.2020
 and ICtCp to adjust chroma while preserving intensity and chroma direction before

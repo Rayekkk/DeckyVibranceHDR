@@ -31,6 +31,8 @@ and gamescope restarts are covered by the Rust tests (`backend/src/control/scena
 
 Differences that are not a fault:
 
+- Beside its SDR value the plugin sets a mark of its own, `DECKY_VIBRANCE_HDR_SDR`, which 1.4.0 does not have. The
+  stand-in leaves it out of the logged writes, and it is gone after unload.
 - `standard` sometimes reports one SDR write more on one side, with the same value as the next: the monitor's check
   (every 4 s) came between a slider step and its own write 50 ms later. Both backends do this; run the case again.
 - The slider timings differ on purpose: a colour table is built 0.2 s after the last step (1.4.0: 0.25 s), settings are

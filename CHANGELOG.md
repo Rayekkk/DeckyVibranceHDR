@@ -30,13 +30,26 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 ### 🐛 Fixed
 
-- **Colors:** turning the plugin off or updating it while a color change was being written could leave the stronger
-  colors on screen until gamescope restarted.
-- **Games:** stopping the plugin, for example with the console, just as a game started or ended could mix up the
-  everyday settings and the game's own.
-- **Settings:** entries of a game in `settings.json` that this version does not know are kept until the game is forgotten.
-- **Plugin:** a color table of about 1 MB left by an interrupted build is removed at the next start and when the plugin
-  is uninstalled.
+**Colors**
+
+- Turning the plugin off or updating it while a color change was being written could leave the stronger colors on screen
+  until gamescope restarted.
+- After a crash of the plugin, stronger SDR colors could stay until gamescope restarted, even with SDR off: when it
+  crashed in a game with its own SDR settings, or started again on an external display.
+
+**Games**
+
+- Stopping the plugin, for example with the console, just as a game started or ended could mix up the everyday settings
+  and the game's own.
+
+**Settings**
+
+- Entries of a game in `settings.json` that this version does not know are kept until the game is forgotten.
+
+**Plugin**
+
+- A color table of about 1 MB left by an interrupted build is removed at the next start and when the plugin is
+  uninstalled.
 
 ## [1.4.0] - 2026-12-08
 

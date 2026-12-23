@@ -23,6 +23,10 @@ use dk::process::{self, Options};
 use crate::tests::trial;
 
 pub const ATOM_SDR_WIDENESS: &str = "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS";
+/// The plugin's own mark: the SDR atom's value for as long as that value is the plugin's. It ends with the gamescope
+/// session, as the value does, but not with the plugin, so the next start knows what a killed one left. gamescope does
+/// not read it.
+const ATOM_SDR_OURS: &str = "DECKY_VIBRANCE_HDR_SDR";
 pub const ATOM_LOOK_PQ: &str = "GAMESCOPE_COLOR_LOOK_PQ";
 pub const ATOM_LOOK_G22: &str = "GAMESCOPE_COLOR_LOOK_G22";
 pub const ATOM_EDID_PATH: &str = "GAMESCOPE_DISPLAY_EDID_PATH";
@@ -133,8 +137,9 @@ async fn xprop(args: &[&str], display: Option<&str>) -> Option<String> {
     out.ok().map(|out| out.stdout_text())
 }
 
-async fn xprop_set(name: &str, format: &str, value: &str) -> bool {
-    let argv = [&program(), "-root", "-f", name, format, "-set", name, value];
+async fn xprop_write(args: &[&str]) -> bool {
+    let program = program();
+    let argv = [&[program.as_str(), "-root"], args].concat();
     let options = Options {
         check: true,
         ..options(&display())
@@ -179,13 +184,51 @@ pub async fn read_float_atom(name: &str) -> Option<f64> {
     cardinal_to_float(read_int_atom(name).await?)
 }
 
-pub async fn write_float_atom(name: &str, value: f64) -> bool {
-    xprop_set(name, "32c", &float_to_cardinal(value).to_string()).await
+/// Our value on the SDR atom, marked as ours. xprop sets them in this order, so the value is never there unmarked.
+pub async fn write_sdr(value: f64) -> bool {
+    let (sdr, ours) = (ATOM_SDR_WIDENESS, ATOM_SDR_OURS);
+    let value = &float_to_cardinal(value).to_string();
+    xprop_write(&[
+        "-f", ours, "32c", "-set", ours, value, "-f", sdr, "32c", "-set", sdr, value,
+    ])
+    .await
+}
+
+/// Somebody else's value, or gamescope's unset, back on the SDR atom, and our mark gone.
+pub async fn give_back_sdr(value: f64) -> bool {
+    let sdr = ATOM_SDR_WIDENESS;
+    let value = &float_to_cardinal(value).to_string();
+    xprop_write(&[
+        "-remove",
+        ATOM_SDR_OURS,
+        "-f",
+        sdr,
+        "32c",
+        "-set",
+        sdr,
+        value,
+    ])
+    .await
+}
+
+/// The value on the SDR atom is somebody else's now, even if they set the one we had.
+pub async fn disown_sdr() {
+    xprop_write(&["-remove", ATOM_SDR_OURS]).await;
+}
+
+/// The SDR atom's value and whether it carries our mark.
+pub async fn read_marked_sdr() -> (Option<f64>, bool) {
+    let out = xprop(&[ATOM_SDR_WIDENESS, ATOM_SDR_OURS], None).await;
+    let out = out.unwrap_or_default();
+    let raw = |name| parse_int_atom(out.lines().find(|l| l.starts_with(name))?);
+    let live = raw(ATOM_SDR_WIDENESS);
+    let marked = live.is_some() && live == raw(ATOM_SDR_OURS);
+    (live.and_then(cardinal_to_float), marked)
 }
 
 /// UTF8_STRING, matching what gamescope writes for its own path atoms.
 pub async fn write_string_atom(name: &str, value: &str) -> bool {
-    xprop_set(name, "8u", value).await
+    xprop_write(&["-f", name, "8u", "-set", name, value]).await
 }
 
 pub async fn read_string_atom(name: &str) -> Option<String> {

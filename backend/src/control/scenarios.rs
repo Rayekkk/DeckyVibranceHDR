@@ -229,6 +229,15 @@ async fn start() {
     }
 }
 
+/// The plugin killed outright: nothing is given back or saved, and the next start knows nothing of this one.
+async fn killed() {
+    for (_, task) in std::mem::take(&mut sched().tasks) {
+        task.abort();
+    }
+    tokio::task::yield_now().await;
+    *st() = PluginState::new();
+}
+
 async fn check_panel() {
     panel_tick().await;
     stop_reassert();
@@ -877,6 +886,151 @@ fn a_leftover_is_not_taken_for_gamescopes_after_a_connect_that_could_not_apply()
         assert_eq!(life.atom(SDR), float(2.5));
         both_off().await;
         assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+    });
+}
+
+/// Killed on the built-in screen, started again on an external display.
+#[test]
+fn a_value_left_by_a_killed_plugin_goes_when_it_starts_docked() {
+    let life = Life::new("leftover-docked", WIDE);
+    life.run(async {
+        start().await;
+        sdr_on(2.0).await;
+        killed().await;
+        life.set(ATOM_IS_EXTERNAL, json!(["CARDINAL", "1"]));
+        start().await;
+        check_panel().await;
+        assert_eq!(life.atom(SDR), float(-1.0), "nothing of ours while docked");
+        dock(&life, false).await;
+        assert_eq!(life.atom(SDR), float(2.0));
+        both_off().await;
+        assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+    });
+}
+
+/// The same with the screen undocked before the plugin has looked at it.
+#[test]
+fn a_value_left_by_a_killed_plugin_is_not_taken_for_gamescopes_at_undocking() {
+    let life = Life::new("leftover-undocked", WIDE);
+    life.run(async {
+        start().await;
+        sdr_on(2.0).await;
+        killed().await;
+        life.set(ATOM_IS_EXTERNAL, json!(["CARDINAL", "1"]));
+        start().await;
+        dock(&life, false).await;
+        sdr_to(2.5).await;
+        assert_eq!(life.atom(SDR), float(2.5));
+        both_off().await;
+        assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+    });
+}
+
+/// Killed in a game with SDR of its own while the everyday SDR is off.
+#[test]
+fn a_games_value_left_by_a_killed_plugin_goes_at_the_next_start() {
+    let life = Life::new("leftover-game", WIDE);
+    life.run(async {
+        for playing in [false, true] {
+            start().await;
+            play("42").await;
+            own(true, "42").await.unwrap();
+            sdr_on(2.0).await;
+            assert_eq!(life.saved()["sdr_enabled"], false);
+            assert_eq!(life.atom(SDR), float(2.0));
+            killed().await;
+
+            start().await;
+            assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+            if playing {
+                play("42").await;
+                settle().await;
+                assert_eq!(life.atom(SDR), float(2.0), "the game still runs");
+                play("").await;
+                settle().await;
+            }
+            reset(()).await.unwrap();
+            settle().await;
+            assert_eq!(life.atom(SDR), float(-1.0));
+            unload().await;
+            *st() = PluginState::new();
+        }
+    });
+}
+
+/// The slider moved just before the plugin was killed: on the screen already, not in the settings yet.
+#[test]
+fn a_value_left_before_it_was_saved_goes_too() {
+    let life = Life::new("leftover-unsaved", WIDE);
+    life.run(async {
+        start().await;
+        play("42").await;
+        own(true, "42").await.unwrap();
+        sdr_on(2.0).await;
+        set_sdr_saturation((2.3,)).await.unwrap();
+        until("on the screen", || life.atom(SDR) == float(2.3)).await;
+        killed().await;
+        assert_eq!(life.saved()["games"]["42"]["sdr_saturation"], 2.0);
+        start().await;
+        assert_eq!(life.atom(SDR), float(-1.0), "gamescope's own unset");
+    });
+}
+
+/// What somebody else set is theirs, also when it is what the plugin's own settings would give.
+#[test]
+fn a_value_somebody_else_set_after_the_plugin_was_killed_stays() {
+    let life = Life::new("leftover-foreign", WIDE);
+    let settings = json!({"sdr_saturation": 1.6, "games": {"42": {"name": "Game", "sdr_enabled": true, "sdr_saturation": 1.8}}});
+    life.save(settings);
+    life.run(async {
+        // killed with 1.8 on the screen, then overwritten; then a gamescope of its own that has 1.8
+        for (value, fresh) in [(1.6, false), (0.6, false), (1.8, true)] {
+            start().await;
+            play("42").await;
+            settle().await;
+            assert_eq!(life.atom(SDR), float(1.8));
+            killed().await;
+            match fresh {
+                true => life.server(":0", life.gamescope(value)),
+                false => life.set(SDR, float(value)),
+            }
+            start().await;
+            assert_eq!(life.atom(SDR), float(value));
+            play("42").await;
+            settle().await;
+            assert_eq!(life.atom(SDR), float(1.8));
+            play("").await;
+            settle().await;
+            assert_eq!(life.atom(SDR), float(value), "back to theirs");
+            unload().await;
+            assert_eq!(life.atom(SDR), float(value));
+            *st() = PluginState::new();
+        }
+    });
+}
+
+/// Once given back, or left to somebody who wrote over it, a value of ours is anybody's.
+#[test]
+fn a_value_we_no_longer_hold_is_not_ours_at_the_next_start() {
+    let life = Life::new("leftover-given-back", WIDE);
+    life.run(async {
+        for overwritten in [false, true] {
+            start().await;
+            sdr_on(2.0).await;
+            if overwritten {
+                life.set(SDR, float(0.7));
+            }
+            both_off().await;
+            life.set(SDR, float(2.0));
+            killed().await;
+            start().await;
+            assert_eq!(life.atom(SDR), float(2.0), "overwritten: {overwritten}");
+            sdr_on(2.5).await;
+            both_off().await;
+            assert_eq!(life.atom(SDR), float(2.0), "overwritten: {overwritten}");
+            unload().await;
+            *st() = PluginState::new();
+        }
     });
 }
 

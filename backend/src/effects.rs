@@ -145,7 +145,7 @@ pub async fn apply_sdr() {
     }
     let (target, _look) = sdr_split(target);
     st().last_sdr_attempted = Some(target);
-    if x11::write_float_atom(ATOM_SDR_WIDENESS, target).await {
+    if x11::write_sdr(target).await {
         let mut s = st();
         s.last_sdr_written = Some(target);
         s.set("sdr_applied", true);
@@ -187,6 +187,7 @@ pub async fn release_sdr() {
     let live = x11::read_float_atom(ATOM_SDR_WIDENESS).await;
     let ours = sdr_ours(&[]);
     if !ours.is_empty() && sdr_foreign(live, &ours) {
+        x11::disown_sdr().await;
         let mut s = st();
         s.last_sdr_written = None;
         s.last_sdr_attempted = None;
@@ -195,7 +196,7 @@ pub async fn release_sdr() {
         return;
     }
     let target = st().sdr_baseline.unwrap_or(SDR_UNSET);
-    if !x11::write_float_atom(ATOM_SDR_WIDENESS, target).await {
+    if !x11::give_back_sdr(target).await {
         set_error("sdr", "could not restore the previous gamescope SDR value");
         return;
     }
