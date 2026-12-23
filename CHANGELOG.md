@@ -40,6 +40,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 - After a crash of the plugin, stronger SDR colors could stay until gamescope restarted, even with SDR off: when it
   crashed in a game with its own SDR settings, or started again on an external display.
 - The error of a color table did not give the reason, such as a full disk.
+- The conflict warning stayed as long as an external display was connected, although the plugin changes nothing there.
 
 **Games**
 

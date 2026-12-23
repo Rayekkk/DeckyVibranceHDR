@@ -565,6 +565,12 @@ fn a_writer_on_another_x_server_is_named_until_it_goes_quiet() {
         assert_eq!(shown("conflict"), CONFLICT);
         slow_ticks(CONFLICT_STRIKES).await;
         assert_eq!(shown("conflict"), "");
+        // on an external display the plugin changes nothing, so there is nothing to fight over
+        life.server(":1", other(1.3));
+        slow_ticks(1).await;
+        assert_eq!(shown("conflict"), CONFLICT);
+        dock(&life, true).await;
+        assert_eq!(shown("conflict"), "");
     });
 }
 

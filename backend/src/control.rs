@@ -1020,6 +1020,15 @@ fn foreign_conflict(foreign: Option<Vec<(String, String)>>, slow_tick: bool) -> 
     CONFLICT.to_owned()
 }
 
+/// Nobody can be fighting over the SDR atom while the plugin leaves it alone.
+fn end_conflict() {
+    let mut s = st();
+    s.set("conflict", "");
+    s.reassert_strikes = 0;
+    s.foreign_sdr_seen = None;
+    s.foreign_active_ticks = 0;
+}
+
 /// The SDR atom and whether gamescope is still on this display.
 async fn read_sdr() -> (Option<f64>, bool) {
     let live = x11::read_float_atom(ATOM_SDR_WIDENESS).await;
@@ -1061,11 +1070,7 @@ async fn watch_once(foreign: Option<Vec<(String, String)>>, sdr: Option<(Option<
         effects::reassert_looks_if_dropped().await;
     }
     if !st().b("sdr_enabled") {
-        let mut s = st();
-        s.set("conflict", "");
-        s.reassert_strikes = 0;
-        s.foreign_sdr_seen = None;
-        s.foreign_active_ticks = 0;
+        end_conflict();
         return;
     }
     if !st().b("sdr_applied") {
@@ -1224,6 +1229,7 @@ async fn refresh_panel(probe: panel::Probe) {
         if changed {
             info!("{LOG} external display - standing down");
         }
+        end_conflict();
         invalidate_sdr_jobs();
         invalidate_hdr_jobs();
         effects::release_sdr().await;
