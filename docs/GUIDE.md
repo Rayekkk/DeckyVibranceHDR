@@ -232,7 +232,8 @@ for gamescope.
 | HDR | `GAMESCOPE_COLOR_LOOK_PQ` | A PQ colour table adjusts HDR content |
 
 Beside its SDR value the plugin sets a property of its own, `DECKY_VIBRANCE_HDR_SDR`,
-with the same number, and removes it when it gives the value back. gamescope does not
+with the same number, and removes it when it gives the value back. The property is
+written first; while one value replaces another it holds both. gamescope does not
 read it. After a crash it tells the plugin's own value from one that gamescope or
 another program has set since. It cannot see a value set on another of gamescope's
 X servers, though: after a crash that one can be lost at the next start.

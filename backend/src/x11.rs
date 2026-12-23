@@ -23,9 +23,9 @@ use dk::process::{self, Options};
 use crate::tests::trial;
 
 pub const ATOM_SDR_WIDENESS: &str = "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS";
-/// The plugin's own mark: the SDR atom's value for as long as that value is the plugin's. It ends with the gamescope
-/// session, as the value does, but not with the plugin, so the next start knows what a killed one left. gamescope does
-/// not read it.
+/// The plugin's own mark: the SDR atom's value for as long as that value is the plugin's; while one value of ours
+/// replaces another, both. It ends with the gamescope session, as the value does, but not with the plugin, so the next
+/// start knows what a killed one left. gamescope does not read it.
 const ATOM_SDR_OURS: &str = "DECKY_VIBRANCE_HDR_SDR";
 pub const ATOM_LOOK_PQ: &str = "GAMESCOPE_COLOR_LOOK_PQ";
 pub const ATOM_LOOK_G22: &str = "GAMESCOPE_COLOR_LOOK_G22";
@@ -184,14 +184,28 @@ pub async fn read_float_atom(name: &str) -> Option<f64> {
     cardinal_to_float(read_int_atom(name).await?)
 }
 
-/// Our value on the SDR atom, marked as ours. xprop sets them in this order, so the value is never there unmarked.
-pub async fn write_sdr(value: f64) -> bool {
-    let (sdr, ours) = (ATOM_SDR_WIDENESS, ATOM_SDR_OURS);
-    let value = &float_to_cardinal(value).to_string();
-    xprop_write(&[
-        "-f", ours, "32c", "-set", ours, value, "-f", sdr, "32c", "-set", sdr, value,
-    ])
-    .await
+async fn mark_sdr(values: &[i128]) -> bool {
+    let values: Vec<String> = values.iter().map(i128::to_string).collect();
+    let (ours, values) = (ATOM_SDR_OURS, values.join(","));
+    xprop_write(&["-f", ours, "32c", "-set", ours, &values]).await
+}
+
+/// Our value on the SDR atom, marked as ours, unless `go` says no by the time it is marked. xprop takes one `-set` a
+/// run, so the mark goes first, with the value of ours it replaces: killed or failing at any point, what is on the atom
+/// is ours exactly when the mark has it. That older value leaves the mark last, as somebody else may set it later.
+pub async fn write_sdr(value: f64, go: impl Fn() -> bool) -> bool {
+    let sdr = ATOM_SDR_WIDENESS;
+    let new = i128::from(float_to_cardinal(value));
+    let Some((live, marked)) = read_sdr_and_mark().await else {
+        return false; // the value there may be ours, and a new mark would lose it
+    };
+    let old = live.filter(|live| *live != new && marked.contains(live));
+    let mark: Vec<i128> = old.into_iter().chain([new]).collect();
+    if mark != marked && !mark_sdr(&mark).await {
+        return false;
+    }
+    go() && xprop_write(&["-f", sdr, "32c", "-set", sdr, &new.to_string()]).await
+        && (old.is_none() || mark_sdr(&[new]).await)
 }
 
 /// Somebody else's value, or gamescope's unset, back on the SDR atom, and our mark gone.
@@ -216,14 +230,24 @@ pub async fn disown_sdr() {
     xprop_write(&["-remove", ATOM_SDR_OURS]).await;
 }
 
+/// The SDR atom as it is and the values our mark has; None when they could not be read.
+async fn read_sdr_and_mark() -> Option<(Option<i128>, Vec<i128>)> {
+    let out = xprop(&[ATOM_SDR_WIDENESS, ATOM_SDR_OURS], None).await?;
+    if out.is_empty() {
+        return None; // the server is gone
+    }
+    let line = |name| out.lines().find(|l| l.starts_with(name)).unwrap_or("");
+    let live = parse_int_atom(line(ATOM_SDR_WIDENESS));
+    let marked = value_of(line(ATOM_SDR_OURS)).unwrap_or_default();
+    let marked = marked.split(", ").filter_map(|v| v.parse().ok()).collect();
+    Some((live, marked))
+}
+
 /// The SDR atom's value and whether it carries our mark.
 pub async fn read_marked_sdr() -> (Option<f64>, bool) {
-    let out = xprop(&[ATOM_SDR_WIDENESS, ATOM_SDR_OURS], None).await;
-    let out = out.unwrap_or_default();
-    let raw = |name| parse_int_atom(out.lines().find(|l| l.starts_with(name))?);
-    let live = raw(ATOM_SDR_WIDENESS);
-    let marked = live.is_some() && live == raw(ATOM_SDR_OURS);
-    (live.and_then(cardinal_to_float), marked)
+    let (live, marked) = read_sdr_and_mark().await.unwrap_or_default();
+    let ours = live.is_some_and(|live| marked.contains(&live));
+    (live.and_then(cardinal_to_float), ours)
 }
 
 /// UTF8_STRING, matching what gamescope writes for its own path atoms.

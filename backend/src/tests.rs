@@ -968,6 +968,26 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
     }
 }
 
+/// The mark takes longer than unload waits for the call: the value that would follow it stays off the restored screen.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stop_while_the_sdr_value_is_being_marked_leaves_the_value_out() {
+    let stopped = stopped_during(
+        "stop-sdr-mark",
+        "-set DECKY_VIBRANCE_HDR_SDR",
+        "1",
+        true,
+        async || {},
+        async || {
+            control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+        },
+    );
+    if let Some((x11, _)) = stopped {
+        let sdr = "GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS";
+        assert_eq!(x11[":0"][sdr], theirs()[sdr]);
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_stop_during_an_in_flight_sdr_rpc_waits_and_restores_the_atom() {

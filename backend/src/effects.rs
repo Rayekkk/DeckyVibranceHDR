@@ -145,7 +145,9 @@ pub async fn apply_sdr() {
     }
     let (target, _look) = sdr_split(target);
     st().last_sdr_attempted = Some(target);
-    if x11::write_sdr(target).await {
+    // a stop or a new session between its xprop runs must not get the value after the restore
+    let go = || !st().unloading && can_restore_session();
+    if x11::write_sdr(target, go).await {
         let mut s = st();
         s.last_sdr_written = Some(target);
         s.set("sdr_applied", true);

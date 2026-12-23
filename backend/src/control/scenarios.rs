@@ -1037,6 +1037,78 @@ fn a_value_somebody_else_set_after_the_plugin_was_killed_stays() {
     });
 }
 
+/// The plugin killed around the xprop runs that put 2.5 on, over somebody's 0.4 or over 2.0 of ours, and started again with
+/// SDR off: a value of ours goes, one that somebody else set meanwhile stays.
+#[test]
+fn a_plugin_killed_between_its_sdr_writes_leaves_nothing_of_ours() {
+    let life = Life::new("killed-between", WIDE);
+    let begin = async |ours: Option<f64>| {
+        life.server(":0", life.gamescope(0.4));
+        life.save(json!({}));
+        start().await;
+        if let Some(value) = ours {
+            sdr_on(value).await;
+        }
+        let mut s = st();
+        s.set("sdr_enabled", true);
+        s.set("sdr_saturation", 2.5);
+    };
+    let restarted = async |theirs: Option<f64>, what: &str| {
+        killed().await;
+        if let Some(value) = theirs {
+            life.set(SDR, float(value));
+        }
+        let left = life.atom(SDR);
+        life.save(json!({}));
+        start().await;
+        let expected = match theirs {
+            Some(value) => float(value),
+            None if left == float(0.4) => left,
+            None => float(-1.0),
+        };
+        assert_eq!(life.atom(SDR), expected, "{what}, theirs {theirs:?}");
+        unload().await;
+        *st() = PluginState::new();
+    };
+    life.run(async {
+        for ours in [None, Some(2.0)] {
+            for foreign in [false, true] {
+                for step in 0.. {
+                    begin(ours).await;
+                    trial::panic_at(step);
+                    let _ = tokio::spawn(effects::apply_sdr()).await;
+                    let done = !trial::panicked();
+                    trial::over();
+                    // once 2.5 is up, 2.0 is anybody's again
+                    let theirs = foreign.then_some(if done { 2.0 } else { 0.7 });
+                    restarted(theirs, &format!("{ours:?}, step {step}")).await;
+                    if done {
+                        assert!(step >= 3, "read, mark and value: {step}");
+                        break;
+                    }
+                }
+            }
+            // a write refused, or stopped for taking too long just after it was made
+            for (atom, arrived) in [(SDR, false), (SDR, true), ("DECKY_VIBRANCE", false)] {
+                for theirs in [None, Some(0.7)] {
+                    let what = format!("{ours:?}, {atom} failed, arrived {arrived}");
+                    begin(ours).await;
+                    life.fail_writes(Some(atom));
+                    effects::apply_sdr().await;
+                    let error = "could not write SDR to gamescope";
+                    assert_eq!(shown("sdr_error"), error, "{what}");
+                    assert_eq!(life.atom(SDR), float(ours.unwrap_or(0.4)), "{what}");
+                    if arrived {
+                        life.set(SDR, float(2.5));
+                    }
+                    life.fail_writes(None);
+                    restarted(theirs, &what).await;
+                }
+            }
+        }
+    });
+}
+
 /// Once given back, or left to somebody who wrote over it, a value of ours is anybody's.
 #[test]
 fn a_value_we_no_longer_hold_is_not_ours_at_the_next_start() {
