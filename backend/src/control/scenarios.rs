@@ -854,8 +854,15 @@ fn a_leftover_is_not_taken_for_gamescopes_after_a_connect_that_could_not_apply()
     let (sockets, away) = (life.path("sockets"), life.path("sockets-away"));
     life.run(async {
         main().await;
-        // connect() knows the session as soon as it holds the lock, and applies SDR some xprop calls later
+        // connect() knows the session as soon as it holds the lock, and applies SDR some xprop calls later; until() rests
+        // 10 ms between looks, which could miss that moment
+        let started = Instant::now();
         while MUTATION.try_lock().is_ok() {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "timed out: connect; {:?}",
+                st().public
+            );
             tokio::task::yield_now().await;
         }
         std::fs::rename(&sockets, &away).unwrap();
