@@ -303,6 +303,7 @@ pub async fn set_sdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answ
     if enabled {
         capture_sdr_baseline().await;
     }
+    notice_read();
     if let Some(v) = saturation {
         st().set("sdr_saturation", v);
     }
@@ -332,6 +333,7 @@ pub async fn set_hdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answ
     let Some(_guard) = mutation().await? else {
         return answer();
     };
+    notice_read();
     if let Some(v) = saturation {
         st().set("hdr_saturation", v);
     }
@@ -364,6 +366,7 @@ pub async fn set_sdr_saturation((value,): (f64,)) -> Answer {
         return answer();
     };
     let value = value.clamp(SDR_MIN, SDR_MAX_WIDE);
+    notice_read();
     let changed = value != st().f("sdr_saturation");
     st().set("sdr_saturation", value);
     if changed {
@@ -395,6 +398,7 @@ pub async fn set_hdr_saturation((value,): (f64,)) -> Answer {
         return answer();
     };
     let value = value.clamp(HDR_MIN, HDR_MAX);
+    notice_read();
     let changed = value != st().f("hdr_saturation");
     st().set("hdr_saturation", value);
     if changed {
@@ -411,6 +415,7 @@ pub async fn reset((): ()) -> Answer {
     let Some(_guard) = mutation().await? else {
         return answer();
     };
+    notice_read();
     {
         let mut s = st();
         s.set("sdr_saturation", SAT_DEFAULT);
@@ -481,6 +486,7 @@ pub async fn set_own_settings((enabled, appid): (bool, String)) -> Answer {
             st().games.insert(appid.clone(), Value::Object(entry));
             publish_games();
         }
+        notice_read();
         schedule_save();
         switch_scope(&appid).await;
     } else {
@@ -537,12 +543,18 @@ async fn before_scope(scope: &str) {
     }
 }
 
+/// A change made in the panel: what the notice says of the settings in use no longer holds. The log keeps it.
+fn notice_read() {
+    st().set("settings_notice", "");
+}
+
 /// Forget a game's own settings; the everyday ones come back if it is the one that runs.
 async fn drop_game(appid: &str) {
     let live = st().s("scope") == appid;
     if live {
         before_scope("").await;
     }
+    notice_read();
     st().games.shift_remove(appid);
     publish_games();
     schedule_save();

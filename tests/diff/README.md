@@ -43,6 +43,8 @@ Differences that are not a fault:
   to every unexpected error, also named the Python exception.
 - Keys the plugin does not know in a game's own settings stay in settings.json, after the known ones, until the game is
   forgotten; 1.4.0 dropped them at the first save. `saved` therefore differs in `note` of game `42`, and only there.
+- The notice of damaged settings ends with the first change made in the panel; in 1.4.0 it stayed until a reload.
+  `startup` therefore differs in `settings_notice` after its first change.
 - The conflict warning and the errors of a colour table are in plainer words than in 1.4.0.
 - The ASCII separators U+001C to U+001F in a game's name stay as they are; 1.4.0 took them for spaces. None was found
   among the names of a Steam library.

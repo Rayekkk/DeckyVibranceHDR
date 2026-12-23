@@ -1089,6 +1089,62 @@ fn settings_that_cannot_be_read_are_never_overwritten() {
     });
 }
 
+/// The notice of damaged settings stays through what the plugin does by itself and a refused call, and goes with the
+/// first change made in the panel.
+#[test]
+fn the_notice_of_damaged_settings_goes_with_the_first_change() {
+    let life = Life::new("notice", WIDE);
+    let game = json!({"name": "Game", "sdr_enabled": true, "sdr_saturation": 1.5});
+    life.run(async {
+        for call in [
+            "sdr",
+            "hdr",
+            "sdr slider",
+            "hdr slider",
+            "reset",
+            "own on",
+            "own off",
+            "forget",
+        ] {
+            life.save(json!({"games": {"42": game}}));
+            std::fs::copy(
+                life.path("settings/settings.json"),
+                life.path("settings/settings.json.last-good"),
+            )
+            .unwrap();
+            std::fs::write(life.path("settings/settings.json"), "damaged").unwrap();
+            start().await;
+            play("42").await;
+            if call == "own on" {
+                play("43").await;
+            }
+            own(true, "7").await.unwrap_err();
+            forget("7").await.unwrap_err();
+            settle().await;
+            check_panel().await;
+            let notice = shown("settings_notice");
+            assert!(
+                notice.contains("last good copy is in use"),
+                "{call}: {notice}"
+            );
+            match call {
+                "sdr" => drop(set_sdr_enabled((true, None)).await.unwrap()),
+                "hdr" => drop(set_hdr_enabled((true, None)).await.unwrap()),
+                "sdr slider" => drop(set_sdr_saturation((1.7,)).await.unwrap()),
+                "hdr slider" => drop(set_hdr_saturation((1.2,)).await.unwrap()),
+                "reset" => drop(reset(()).await.unwrap()),
+                "own on" => drop(own(true, "43").await.unwrap()),
+                "own off" => drop(own(false, "42").await.unwrap()),
+                _ => drop(forget("42").await.unwrap()),
+            }
+            assert_eq!(shown("settings_notice"), "", "{call}");
+            settle().await;
+            unload().await;
+            *st() = PluginState::new();
+        }
+    });
+}
+
 #[test]
 fn a_failed_save_is_shown_and_tried_again() {
     let life = Life::new("save", WIDE);

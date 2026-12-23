@@ -110,7 +110,8 @@ why startup cannot finish. **Could not load settings** keeps controls paused and
 preserves the saved file while it cannot be read; a file that reads but is not
 valid settings is kept as `settings.json.corrupt-<time>` and the plugin goes back
 to the last good copy (**Settings restored**), or to defaults when there is none
-(**Settings reset**); the notice names the kept file until the plugin next loads. **Settings not saved** means the latest choices could not
+(**Settings reset**); the notice names the kept file until you change a setting or the plugin
+next loads, and the log keeps it. **Settings not saved** means the latest choices could not
 be written to disk. **Could not apply the setting** reports SDR/HDR display errors
 separately.
 

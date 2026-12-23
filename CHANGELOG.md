@@ -17,6 +17,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 **Settings**
 
 - A moving slider is saved once, when it stops, instead of on almost every step.
+- **Settings reset** and **Settings restored** go away once you change a setting.
 
 **Panel**
 
