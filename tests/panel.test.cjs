@@ -379,6 +379,47 @@ test('changes name the settings on screen, and a slider move ends when a game do
   }
 });
 
+test('a slider move cut short by a game that ended between two steps says so once, under its own slider', async () => {
+  const own = { game: GAME, scope: GAME.appid, games: { [GAME.appid]: GAME.name }, sdr_saturation: 2 };
+  const text = 'the running game changed; check the settings and try again';
+  const h = await open(own);
+  const alert = slider => all(sliders(h.render())[slider]).find(n => n.props?.role === 'alert')?.props.children;
+  const step = async (slider, value) => {
+    sliders(h.render())[slider].props.onChange(value);
+    await settle();
+  };
+  h.advance(2700);
+  await step(0, 2.1);
+  h.respond('set_sdr_saturation', ok({ ...own, sdr_saturation: 2.1 }));
+  await settle();
+  h.advance(300);  // the poll finds the everyday settings, with no change waiting
+  await settle();
+  h.respond('get_state', ok({ sdr_saturation: 1.5 }));
+  await settle();
+  h.calls.length = 0;
+
+  for (const value of [1.51, 1.52, 1.53]) await step(0, value);
+  assert.deepEqual(writes(h), [['set_sdr_saturation', 1.51, GAME.appid]], 'one step, for the settings the move began in');
+  h.respond('set_sdr_saturation', { ok: false, error: text, state: { ...baseState, sdr_saturation: 1.5 } });
+  await settle();
+  for (let i = 0; i < 4; ++i) {
+    h.advance(500);
+    await step(0, 1.51);
+  }
+  assert.equal(writes(h).length, 1, 'the rest of the move is not sent');
+  assert.equal(alert(0), text, 'the reason stays for as long as the move goes on');
+  assert.deepEqual(h.toasts.map(t => t.body), [text]);
+
+  await step(1, 1.2);
+  assert.deepEqual(writes(h)[1], ['set_hdr_saturation', 1.2, ''], 'the other slider was not being moved');
+  h.respond('set_hdr_saturation', ok({ sdr_saturation: 1.5, hdr_saturation: 1.2 }));
+  await settle();
+  h.advance(1000);
+  await step(0, 1.51);
+  assert.deepEqual(writes(h)[2], ['set_sdr_saturation', 1.51, ''], 'a new move');
+  assert.equal(alert(0), undefined);
+});
+
 test('a game with its own settings can be forgotten from the list', async () => {
   const modals = [];
   const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });

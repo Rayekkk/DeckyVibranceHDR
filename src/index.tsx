@@ -87,7 +87,8 @@ const POLL_IDLE_MS = 3000;
 
 /** Slider steps closer together than this are one move. */
 const MOVE_MS = 1000;
-let move = { scope: "", at: -Infinity };
+const NO_MOVE = { scope: "", at: -Infinity, told: false };
+const moves = { sdr_saturation: NO_MOVE, hdr_saturation: NO_MOVE };
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 // A damaged file brought back from its last good copy is no reset (lutfile::load_settings words both).
@@ -168,9 +169,11 @@ const Content: FC = () => {
   const slide = (key: "sdr_saturation" | "hdr_saturation", set: (v: number, scope: string) => Promise<Result<State>>) =>
     (v: number) => {
       // A move that began before a game started or ended was meant for the settings shown then: the rest of it is dropped.
-      const at = Date.now(), late = at - move.at < MOVE_MS && move.scope !== scope;
-      move = { scope: late ? move.scope : scope, at };
-      return late ? undefined : queue.write(key, () => set(v, scope), { patch: { [key]: v } });
+      const at = Date.now(), last = moves[key], late = at - last.at < MOVE_MS && last.scope !== scope;
+      moves[key] = { scope: late ? last.scope : scope, at, told: late };
+      if (!late) return queue.write(key, () => set(v, scope), { patch: { [key]: v } });
+      // Unless a step was refused already, one goes out for the old settings: its refusal tells why the slider stopped.
+      if (!last.told && !queue.get().refused[key]) return queue.write(key, () => set(v, last.scope));
     };
   // A refused change says why under its control until that control is used again (UI.md §5); the toast says it too.
   const why = (key: string, description?: ReactNode) => view.refused[key]
