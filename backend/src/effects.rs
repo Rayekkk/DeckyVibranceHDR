@@ -81,7 +81,7 @@ pub fn runtime_dir() -> String {
     path
 }
 
-/// Build the .cube and return its path, or None on failure (also when cancelled).
+/// Build the .cube and return its path, None when cancelled, or the reason of a failure for the panel.
 ///
 /// Two slots alternate rather than one file being rewritten: a changing path makes gamescope reload for certain, and
 /// leaves the previous LUT intact until the new one is complete. The build runs off the event loop (a few
@@ -93,7 +93,7 @@ pub async fn write_look(
     prefix: &'static str,
     white: (f64, f64),
     cancelled: impl Fn() -> bool + Send + 'static,
-) -> Option<String> {
+) -> Result<Option<String>, String> {
     let path = Path::new(&runtime_dir()).join(format!("{prefix}-{slot}.cube"));
     let target = path.clone();
     let built =
@@ -111,13 +111,13 @@ pub async fn write_look(
                 error!("{LOG} could not write look: {}", e.message());
                 let mut s = st();
                 s.look_errors_logged.retain(|(p, _)| *p != prefix);
-                s.look_errors_logged.push((prefix, shown));
+                s.look_errors_logged.push((prefix, shown.clone()));
             }
-            None
+            Err(shown)
         }
         Ok(built) => {
             st().look_errors_logged.retain(|(p, _)| *p != prefix);
-            built.then(|| path.to_string_lossy().into_owned())
+            Ok(built.then(|| path.to_string_lossy().into_owned()))
         }
     }
 }

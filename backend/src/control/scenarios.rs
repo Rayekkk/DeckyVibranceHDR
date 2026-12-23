@@ -601,7 +601,10 @@ fn a_failed_write_or_build_is_shown_and_made_up_for() {
         hdr_on(1.3).await;
         assert!(!st().b("sdr_applied") && !st().b("generating"));
         assert_eq!(shown("sdr_error"), "could not write SDR to gamescope");
-        assert_eq!(shown("hdr_error"), "could not prepare the HDR colors");
+        assert_eq!(
+            shown("hdr_error"),
+            "could not prepare the HDR colors: hdr-look-1.cube is not a regular file"
+        );
         let reason = shown("reason");
         assert!(reason.contains("SDR") && reason.contains("HDR"), "{reason}");
         life.untouched();
@@ -621,6 +624,24 @@ fn a_failed_write_or_build_is_shown_and_made_up_for() {
         slow_ticks(1).await;
         life.untouched();
         assert_eq!(shown("reason"), "ready");
+    });
+}
+
+#[test]
+fn a_color_table_that_does_not_fit_on_the_disk_says_so() {
+    let life = Life::new("table-disk", WIDE);
+    life.run(async {
+        start().await;
+        trial::disk_full(true);
+        hdr_on(1.3).await;
+        assert_eq!(
+            shown("hdr_error"),
+            "could not prepare the HDR colors: No space left on device"
+        );
+        trial::disk_full(false);
+        slow_ticks(1).await;
+        assert!(life.look(ATOM_LOOK_PQ).starts_with("hdr-look-"));
+        assert_eq!(shown("hdr_error"), "");
     });
 }
 
@@ -1654,7 +1675,7 @@ fn the_log_keeps_each_looks_build_error_apart_until_it_ends() {
     life.run(async {
         effects::set_settings_dir(life.path("edid/not-a-folder"));
         for look in Look::ALL {
-            assert_eq!(build(look).await, None);
+            assert!(build(look).await.is_err());
         }
         let first = logged(Look::Sdr);
         assert_eq!(first.len(), 1);
@@ -1663,12 +1684,12 @@ fn the_log_keeps_each_looks_build_error_apart_until_it_ends() {
         effects::set_settings_dir(life.path("settings"));
         let table = life.path("settings/sdr-look-0.cube");
         std::fs::create_dir(&table).unwrap();
-        assert_eq!(build(Look::Sdr).await, None);
+        assert!(build(Look::Sdr).await.is_err());
         let second = logged(Look::Sdr);
         assert_eq!(second.len(), 1);
         assert_ne!(second, first, "another error is logged too");
         std::fs::remove_dir(&table).unwrap();
-        assert!(build(Look::Sdr).await.is_some());
+        assert!(build(Look::Sdr).await.is_ok_and(|path| path.is_some()));
         assert!(logged(Look::Sdr).is_empty(), "over: the next one is new");
         assert_eq!(logged(Look::Hdr), first);
     });

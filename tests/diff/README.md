@@ -45,7 +45,8 @@ Differences that are not a fault:
   forgotten; 1.4.0 dropped them at the first save. `saved` therefore differs in `note` of game `42`, and only there.
 - The notice of damaged settings ends with the first change made in the panel; in 1.4.0 it stayed until a reload.
   `startup` therefore differs in `settings_notice` after its first change.
-- The conflict warning and the errors of a colour table are in plainer words than in 1.4.0.
+- The conflict warning and the errors of a colour table are in plainer words than in 1.4.0, and those errors give the
+  reason.
 - The setters and `reset` also take the settings the change is meant for (`""` or an app id) and refuse it once others
   are in use. The calls here leave that out, as 1.4.0 does not take it.
 - The ASCII separators U+001C to U+001F in a game's name stay as they are; 1.4.0 took them for spaces. None was found

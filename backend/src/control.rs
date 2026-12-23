@@ -926,14 +926,19 @@ async fn build_look(
         let mut s = st();
         token != s.look(look).generation || s.unloading
     };
-    let path = effects::write_look(value, slot, spec.encoding, spec.prefix, white, cancelled).await;
-    let Some(path) = path else {
+    let built =
+        effects::write_look(value, slot, spec.encoding, spec.prefix, white, cancelled).await;
+    let reason = match &built {
+        Err(reason) => format!(": {reason}"),
+        Ok(_) => String::new(),
+    };
+    let Ok(Some(path)) = built else {
         let mut s = st();
         if token == s.look(look).generation {
             s.look(look).failures += 1;
             s.set_error(
                 spec.error,
-                &format!("could not prepare the {} colors", spec.label),
+                &format!("could not prepare the {} colors{reason}", spec.label),
             );
         }
         return;
