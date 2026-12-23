@@ -53,6 +53,10 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 - Entries of a game in `settings.json` that this version does not know are kept until the game is forgotten.
 
+**Panel**
+
+- Answering the question of **Use Rayek's store** no longer closes About, and an error of the change is shown there.
+
 **Plugin**
 
 - A color table of about 1 MB left by an interrupted build is removed at the next start and when the plugin is
