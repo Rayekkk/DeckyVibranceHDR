@@ -607,7 +607,10 @@ fn calls_take_the_values_the_panel_sends() {
     assert_eq!(refused["error"], "invalid game");
     assert_eq!(refused["state"]["ready"], false, "with the state as it is");
     let late = call("set_sdr_saturation", &json!([2, "42"]));
-    assert_eq!(late["ok"], false, "no game's settings are in use: {late}");
+    assert_eq!(
+        late["error"], "the running game changed; check the settings and try again",
+        "no game's settings are in use"
+    );
     clean();
     let before = st().public.clone();
     for (name, args) in [
