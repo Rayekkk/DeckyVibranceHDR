@@ -409,12 +409,14 @@ pub async fn reassert_looks_if_dropped() {
     }
 }
 
-/// Remember foreign baselines and adopt only our own stale paths.
-pub async fn capture_existing_looks(preserve: bool) {
+/// Remember foreign baselines and adopt only our own stale paths; false when a look could not be read.
+pub async fn capture_existing_looks(preserve: bool) -> bool {
     for look in Look::ALL {
         let spec = look.spec();
         let owned = st().look(look).path.clone();
-        let live = x11::read_string_atom(spec.atom).await;
+        let Some(live) = x11::try_read_string_atom(spec.atom).await else {
+            return false;
+        };
         let slot = own_look_slot(live.as_deref(), spec.prefix);
         let mut s = st();
         if preserve
@@ -438,6 +440,7 @@ pub async fn capture_existing_looks(preserve: bool) {
             s.look(look).slot = slot;
         }
     }
+    true
 }
 
 /// Write the SDR atom again and point gamescope back at the looks on disk.

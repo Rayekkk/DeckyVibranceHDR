@@ -243,11 +243,11 @@ async fn read_sdr_and_mark() -> Option<(Option<i128>, Vec<i128>)> {
     Some((live, marked))
 }
 
-/// The SDR atom's value and whether it carries our mark.
-pub async fn read_marked_sdr() -> (Option<f64>, bool) {
-    let (live, marked) = read_sdr_and_mark().await.unwrap_or_default();
+/// The SDR atom's value and whether it carries our mark; None when they could not be read.
+pub async fn read_marked_sdr() -> Option<(Option<f64>, bool)> {
+    let (live, marked) = read_sdr_and_mark().await?;
     let ours = live.is_some_and(|live| marked.contains(&live));
-    (live.and_then(cardinal_to_float), ours)
+    Some((live.and_then(cardinal_to_float), ours))
 }
 
 /// UTF8_STRING, matching what gamescope writes for its own path atoms.
@@ -256,7 +256,13 @@ pub async fn write_string_atom(name: &str, value: &str) -> bool {
 }
 
 pub async fn read_string_atom(name: &str) -> Option<String> {
-    parse_string_atom(&xprop(&[name], None).await.unwrap_or_default())
+    try_read_string_atom(name).await.flatten()
+}
+
+/// The atom, Some(None) without one; None when it could not be read.
+pub async fn try_read_string_atom(name: &str) -> Option<Option<String>> {
+    let out = xprop(&[name], None).await.filter(|out| !out.is_empty())?;
+    Some(parse_string_atom(&out))
 }
 
 /// xprop quotes backslashes and quotes, newlines and tabs, and octal bytes; only that grammar is decoded.

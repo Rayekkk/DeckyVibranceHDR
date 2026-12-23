@@ -27,6 +27,10 @@ here=$(dirname "$0")
 if [ -f "$here/fail" ]; then
     case "$*" in *"-set $(cat "$here/fail")"*) exit 1 ;; esac
 fi
+if [ -f "$here/stall" ] && [ "$*" = "$(cat "$here/stall")" ]; then
+    rm "$here/stall"
+    exec sleep 60
+fi
 exec python3 -I -S "$here/fake" "$@"
 "#;
 
@@ -996,6 +1000,39 @@ fn a_games_value_left_by_a_killed_plugin_goes_at_the_next_start() {
             *st() = PluginState::new();
         }
     });
+}
+
+/// Killed in a game with both effects on, and the next start's first look at one of them times out.
+#[test]
+fn a_leftover_goes_also_after_a_read_without_an_answer() {
+    for (name, read) in [
+        (
+            "leftover-sdr-unread",
+            &format!("{SDR} DECKY_VIBRANCE_HDR_SDR")[..],
+        ),
+        ("leftover-hdr-unread", ATOM_LOOK_PQ),
+    ] {
+        let life = Life::new(name, WIDE);
+        life.run(async {
+            start().await;
+            play("42").await;
+            own(true, "42").await.unwrap();
+            sdr_on(2.0).await;
+            hdr_on(1.3).await;
+            killed().await;
+
+            std::fs::write(life.path("stall"), format!("-root {read}")).unwrap();
+            main().await;
+            x11::TIMEOUT_MS.store(1000, Ordering::SeqCst);
+            until("the read", || !life.path("stall").exists()).await;
+            until("ready", || st().b("ready")).await;
+            drop(MUTATION.lock().await);
+            stop_reassert();
+            settle().await;
+            assert_eq!(life.atom(SDR), float(-1.0), "{name}: gamescope's own unset");
+            assert_eq!(life.look(ATOM_LOOK_PQ), "", "{name}");
+        });
+    }
 }
 
 /// The slider moved just before the plugin was killed: on the screen already, not in the settings yet.

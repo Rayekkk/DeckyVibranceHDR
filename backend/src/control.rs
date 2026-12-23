@@ -1500,7 +1500,11 @@ async fn connect() {
             return;
         }
         let identity = x11::session_identity();
-        let preserve = adopt_session(identity.clone()).await;
+        let Some(preserve) = adopt_session(identity.clone()).await else {
+            // still disconnected, so the monitor's next check connects again
+            info!("{LOG} gamescope did not say what is on the screen - trying again");
+            return;
+        };
         let panel_changed = panel::configure_for_panel(None).await;
         let drop_hdr = {
             let s = st();
@@ -1571,8 +1575,9 @@ async fn wait_for_gamescope() -> bool {
     true
 }
 
-/// Decide what of ours survives on this server and what to restore; whether this is the session we knew.
-async fn adopt_session(identity: Option<x11::Identity>) -> bool {
+/// Decide what of ours survives on this server and what to restore; whether this is the session we knew. None when a
+/// read got no answer: that is no "nothing there", which would leave a killed plugin's colors on the screen.
+async fn adopt_session(identity: Option<x11::Identity>) -> Option<bool> {
     let (previous, extra, known_baseline) = {
         let s = st();
         (
@@ -1582,6 +1587,15 @@ async fn adopt_session(identity: Option<x11::Identity>) -> bool {
         )
     };
     let preserve = identity.is_some() && identity == previous;
+    let held = {
+        let s = st();
+        s.b("sdr_applied") || s.last_sdr_attempted.is_some()
+    };
+    // before anything is forgotten, so that the next try knows as much as this one
+    let marked = match preserve && held {
+        true => None,
+        false => Some(x11::read_marked_sdr().await?),
+    };
     let ours = sdr_ours(&extra);
     let mut unique: Vec<f64> = vec![];
     for v in &ours {
@@ -1593,12 +1607,8 @@ async fn adopt_session(identity: Option<x11::Identity>) -> bool {
     if !preserve {
         forget_session_ownership();
     }
-    let (enabled, applied, attempted) = {
-        let s = st();
-        (s.b("sdr_enabled"), s.b("sdr_applied"), s.last_sdr_attempted)
-    };
-    if !applied && attempted.is_none() {
-        let (live, left) = x11::read_marked_sdr().await;
+    let enabled = st().b("sdr_enabled");
+    if let Some((live, left)) = marked {
         if left {
             // ours again, so that it is given back when SDR is off or the display external
             info!(
@@ -1618,8 +1628,9 @@ async fn adopt_session(identity: Option<x11::Identity>) -> bool {
             st().sdr_baseline = known_baseline;
         }
     }
-    effects::capture_existing_looks(preserve).await;
-    preserve
+    effects::capture_existing_looks(preserve)
+        .await
+        .then_some(preserve)
 }
 
 /// Decky kills a plugin five seconds after SIGTERM, so xprop gets a short timeout here and the
