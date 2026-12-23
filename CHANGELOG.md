@@ -28,8 +28,8 @@ All notable changes to Decky Vibrance HDR, newest first.
 **Plugin**
 
 - The license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
-- The backend is a native program instead of Python. Settings, the colours on screen and every function in the panel
-  stay as they were.
+- The backend is a native program instead of Python. Your settings carry over, and the same saturation gives the same
+  colors as before.
 
 ### 🐛 Fixed
 
@@ -57,6 +57,8 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 - A color table of about 1 MB left by an interrupted build is removed at the next start and when the plugin is
   uninstalled.
+- Stopping, updating or turning off the plugin no longer sometimes hangs for 5 seconds until Decky kills it, which
+  could leave the stronger colors on screen.
 
 ## [1.4.0] - 2026-12-08
 

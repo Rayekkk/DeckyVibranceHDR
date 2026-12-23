@@ -9,7 +9,7 @@ Everything that does not fit in the [README](../README.md). New here? Start with
 
 <a href="screenshots/main.png"><img src="screenshots/main.png" alt="SDR and HDR saturation with a switch and a slider for each" width="360"></a>
 
-Decky Vibrance HDR changes colour saturation on the built-in screen through
+Decky Vibrance HDR changes color saturation on the built-in screen through
 [gamescope](https://github.com/ValveSoftware/gamescope). SDR and HDR have separate
 saved choices. Enabled settings continue working while the Quick Access Menu is closed.
 
@@ -33,14 +33,14 @@ an external display is active and return when the built-in screen is active agai
 |---|---|
 | Environment | SteamOS or a compatible gamescope-based Game Mode, driving the built-in screen |
 | Plugin loader | [Decky Loader](https://decky.xyz), a current version |
-| Display interfaces | gamescope's colour controls and `xprop`; panel metadata determines the SDR mapping and HDR availability |
+| Display interfaces | gamescope's color controls and `xprop`; panel metadata determines the SDR mapping and HDR availability |
 | Privileges | Runs as the normal user; no root flag is required |
 
 The plugin chooses its display mapping from the panel's EDID rather than the device
-name, the same source gamescope uses for most panels (an EDID without colour data is
+name, the same source gamescope uses for most panels (an EDID without color data is
 read as Rec.709, as gamescope does). It takes the EDID gamescope publishes, or,
 when a session does not publish one, the built-in eDP/DSI/LVDS panel's EDID from the
-kernel. A few devices ship a gamescope display script with its own colour data
+kernel. A few devices ship a gamescope display script with its own color data
 (Steam Deck LCD, Zotac Zone, OXP F1 and GPD Win 4 at the time of writing). 100%
 is neutral there too, but where the script and the EDID disagree about the
 gamut, steps above 100% can be stronger or weaker than on other devices. It does
@@ -51,15 +51,15 @@ monitor.
 
 SDR affects the Steam interface and games that are not using HDR. **100%** adds no
 saturation boost from this plugin (it hands gamescope its own default value);
-larger values make colours more saturated.
+larger values make colors more saturated.
 These percentages are adjustment levels, not a measurement of the panel's gamut.
 
 The current build provides **100–300%**. The useful range depends on the panel:
 wide-gamut screens show a clipping warning above **200%**, while standard-gamut
-screens using the additional colour table warn above **260%**. Beyond the warning,
-saturated colours can lose detail. Use the message beside the slider as your guide.
+screens using the additional color table warn above **260%**. Beyond the warning,
+saturated colors can lose detail. Use the message beside the slider as your guide.
 
-While the additional colour table is in use, **Last applied** under **Now** shows
+While the additional color table is in use, **Last applied** under **Now** shows
 the slider value of the last table handed to gamescope.
 
 ### HDR saturation
@@ -67,7 +67,7 @@ the slider value of the last table handed to gamescope.
 HDR affects only content already running in HDR. The range is **100–150%**, with a
 clipping warning above **130%**. It does not turn an SDR game into an HDR game.
 
-Above 100%, the plugin builds a colour lookup table (LUT) for gamescope. **Now** is
+Above 100%, the plugin builds a color lookup table (LUT) for gamescope. **Now** is
 your requested value; **Last applied** is the last value successfully handed to
 gamescope. They can differ while building or retrying. This status confirms the
 handoff, not a physical measurement of the game's image. Build time varies with
@@ -88,7 +88,7 @@ it ends. **Games with their own settings** lists them; **Forget** deletes a game
 ### Turning effects off and resetting
 
 Turning **Enabled** off releases that effect and restores its captured display
-setting. A newer colour table supplied by another tool is preserved. If SDR was
+setting. A newer color table supplied by another tool is preserved. If SDR was
 already enabled at startup and its earlier baseline is unknown, it returns to
 gamescope's native-gamut default. So does an SDR value that a crashed plugin left
 on screen, at the next start with SDR off or on an external display.
@@ -100,7 +100,7 @@ stay visible and are retried while the plugin is running.
 
 ### Status and recovery
 
-The slider shows your latest selection immediately. Applying it can take longer, especially when a colour table is
+The slider shows your latest selection immediately. Applying it can take longer, especially when a color table is
 being built. The menu shows **Preparing the colors…** while that work is running. Recent edits are grouped so an older
 selection does not keep delaying the one you want.
 
@@ -136,19 +136,18 @@ the official store stay installed, but get no update offers while it is selected
 
 | What you see | What to do |
 |---|---|
-| Waiting for backend, Backend unavailable or Plugin not ready | Read the reason, allow startup to finish and confirm Game Mode is active. The panel retries by itself every second. If Decky itself no longer responds, restart Decky; that also reloads its other plugins. |
+| Waiting for backend, Backend unavailable or Plugin not ready | Read the reason, allow startup to finish and confirm Game Mode is active. The panel retries by itself every second. If it says that the plugin's backend stopped, or Decky itself no longer responds, restart Decky; that also reloads its other plugins. |
 | Could not load settings | The settings file could not be opened. Resolve the reported file-access problem; the plugin retries loading instead of saving defaults over it. |
 | Settings reset, or settings back at defaults after an update or crash | The old file was not valid settings. It is kept next to the new one as `settings.json.corrupt-<time>` in `~/homebrew/settings/DeckyVibranceHDR/`. |
 | Settings not saved | Check the reported storage/permission error. The current selection may still be active, but it has not been confirmed saved. |
-| Could not apply the setting | Read the error for SDR, SDR above 200% (its colour table on standard screens) or HDR. Allow recovery to retry, then check the applied status. |
-| SDR steps above 100% are much stronger or weaker than expected | Your device may use a gamescope display script with its own colour data (see [Supported screens](#supported-screens)). Please report the device and its panel so the mapping can be checked. |
-| Conflict or colours keep changing | Avoid overlapping colour controls such as vibrantDeck. Another tool can overwrite SDR settings or an SDR/HDR colour table; keep one tool controlling the same effect. |
+| Could not apply the setting | Read the error for SDR, SDR above 200% (its color table on standard screens) or HDR. Allow recovery to retry, then check the applied status. |
+| SDR steps above 100% are much stronger or weaker than expected | Your device may use a gamescope display script with its own color data (see [Supported screens](#supported-screens)). Please report the device and its panel so the mapping can be checked. |
+| Conflict or colors keep changing | Avoid overlapping color controls such as vibrantDeck. Another tool can overwrite SDR settings or an SDR/HDR color table; keep one tool controlling the same effect. |
 | The HDR section is missing | Check whether the built-in panel advertises HDR/PQ. This is expected on the standard Legion Go S LCD. |
 | HDR changes do not affect a game | Confirm the game is actually running in HDR and check Last applied. The plugin does not enable a game's HDR mode. |
 | External display → Standing down | Adjustments are paused for the external screen. Return to the built-in display to resume the saved choices. |
 | Preparing the colors… or an older Last applied value | Wait for the latest build. If it stays pending, check the error and backend connection; build time is not fixed across devices. |
 | An update check or download failed | Read the error and try again, or download the attached plugin ZIP from Releases and install it through Decky. |
-| Reloading takes several seconds | Decky Loader itself can be slow to stop a plugin. It was seen with Decky 3.2.10 on the Legion Go 2 and Odin 3, and with Decky 3.3.0 on the Odin 3. The plugin cannot fix that. |
 
 When reporting a problem, include the plugin version, device, SteamOS/Armada and
 Decky versions, the affected control and its exact status/error.
@@ -175,12 +174,16 @@ and install the release ZIP manually. The updater offers published releases.
 versions such as `2.1.0-pre.1` before their full release. Back on **Stable** you keep the installed version until a
 newer full release is out.
 
+**Check automatically**, on by default, looks for a new version on GitHub once a day and shows it at the top of the
+plugin's main page and in Decky's plugin list. Turn it off to check only with **Check for updates**. **Hide update
+banner** removes only the banner from the main page; updates stay in **About** and in Decky's plugin list.
+
 ### Uninstalling
 
 With no game running, turn every **Enabled** switch off, then remove the plugin in **Decky Settings → Plugins**. The
 sliders keep their values for a later installation; in a game with its own settings the switches would change only
 that game's. Decky Loader can stop a plugin before its shutdown runs ([decky-loader#975](https://github.com/SteamDeckHomebrew/decky-loader/issues/975));
-after disabling or uninstalling, the colours can then stay until gamescope restarts.
+after disabling or uninstalling, the colors can then stay until gamescope restarts.
 
 ## What was tested
 
@@ -189,7 +192,7 @@ I tested version 1.4.0 on these consoles:
 | Console | Screen |
 |---|---|
 | **Legion Go 2** | Wide-gamut SDR, and HDR |
-| **Odin 3** | Standard-gamut SDR with its colour table, and HDR; Armada, with Decky running through FEX |
+| **Odin 3** | Standard-gamut SDR with its color table, and HDR; Armada, with Decky running through FEX |
 | **Legion Go S** | Standard-gamut LCD without HDR, so the HDR section is hidden |
 
 That covers SDR and HDR saturation in games, settings for one game, docking, Decky restarts, sleep and wake, and
@@ -207,15 +210,15 @@ another panel's data; another program overwriting the SDR value, also after a cr
 unreadable settings file.
 
 A user [reported](https://github.com/Rayekkk/DeckyVibranceHDR/issues/1)
-that SDR and HDR work on the Ally X20 too. Other devices have not been tested, and the colours were not measured with a
+that SDR and HDR work on the Ally X20 too. Other devices have not been tested, and the colors were not measured with a
 colorimeter.
 
 The backend's automated tests run on Linux for every change, and the panel has its own tests. They
 simulate gamescope and the filesystem, so they do not replace a check on a real console. Since 2.0.0 the backend is a
-native program; its answers, the gamescope properties it sets and the files it writes (every colour table byte for
+native program; its answers, the gamescope properties it sets and the files it writes (every color table byte for
 byte) were compared with those of 1.4.0, the last version in Python, on the same inputs.
 
-The plugin changes how gamescope draws colours on your screen. It is calibrated only from the built-in panel's own
+The plugin changes how gamescope draws colors on your screen. It is calibrated only from the built-in panel's own
 data, and nothing is applied to an external display. It is provided as is, without warranty (see
 [LICENSE](../LICENSE)); use it at your own risk.
 
@@ -227,11 +230,11 @@ runs inside its own Wayland session in Game Mode, so the switch of SteamOS's
 Desktop Mode to Wayland does not affect them; in Desktop Mode the plugin waits
 for gamescope.
 
-| Path | Interface | Behaviour |
+| Path | Interface | Behavior |
 |---|---|---|
 | SDR on a wide-gamut panel | `GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS` | The scalar control carries the 100–300% range |
-| SDR on a standard-gamut panel | The same scalar plus `GAMESCOPE_COLOR_LOOK_G22` | The scalar carries 100–200%; a gamma-2.2 colour table carries the rest |
-| HDR | `GAMESCOPE_COLOR_LOOK_PQ` | A PQ colour table adjusts HDR content |
+| SDR on a standard-gamut panel | The same scalar plus `GAMESCOPE_COLOR_LOOK_G22` | The scalar carries 100–200%; a gamma-2.2 color table carries the rest |
+| HDR | `GAMESCOPE_COLOR_LOOK_PQ` | A PQ color table adjusts HDR content |
 
 Beside its SDR value the plugin sets a property of its own, `DECKY_VIBRANCE_HDR_SDR`,
 with the same number, and removes it when it gives the value back. The property is
@@ -240,7 +243,7 @@ read it. After a crash it tells the plugin's own value from one that gamescope o
 another program has set since. It cannot see a value set on another of gamescope's
 X servers, though: after a crash that one can be lost at the next start.
 
-Both colour tables keep a **33³ grid**. HDR calculations use PQ-encoded BT.2020
+Both color tables keep a **33³ grid**. HDR calculations use PQ-encoded BT.2020
 and ICtCp to adjust chroma while preserving intensity and chroma direction before
 clipping. SDR uses the corresponding gamma-2.2 path, source-gamut conversion and
 panel white-point adaptation. See [lut.rs](../backend/src/lut.rs) for the maths.
@@ -292,11 +295,11 @@ npm audit --audit-level=moderate
 **The package** is `artifacts/DeckyVibranceHDR-<version>.zip` with its `.sha256`:
 the same files always give the same ZIP, and it is read back the way an updater
 reads it and compared byte for byte with the sources before it is kept. Install that
-ZIP through Decky. It includes the bundled `@decky/api` source, licence and source
+ZIP through Decky. It includes the bundled `@decky/api` source, license and source
 map; React and `@decky/ui` come from the Decky host. See [NOTICE](../NOTICE) for
 component provenance. Tests that need Linux run in WSL on Windows.
 
-`tests/golden.py` writes the SHA-256 of 1.4.0's colour tables into
+`tests/golden.py` writes the SHA-256 of 1.4.0's color tables into
 `backend/src/golden.rs`, and `tests/diff/` compares the whole backend with 1.4.0
 (see its README).
 
@@ -316,7 +319,7 @@ ordering) and the build and check scripts. `main.py`, `rollup.config.js` and a f
 | `backend/src/panel.rs` | Which panel is driven: gamut, HDR support, the SDR mapping, docking |
 | `backend/src/x11.rs` | gamescope's X servers and atoms, through `xprop` |
 | `backend/src/edid.rs` | EDID parsing: red and white points, HDR/PQ support |
-| `backend/src/lut.rs` | The colour maths and `.cube` text |
+| `backend/src/lut.rs` | The color maths and `.cube` text |
 | `backend/src/lutfile.rs` | Writing LUTs atomically, and `settings.json` (keys the plugin does not know survive a save) |
 | `src/index.tsx` | The panel, its About row and page |
 
