@@ -21,6 +21,7 @@ All notable changes to Decky Vibrance HDR, newest first.
 **Panel**
 
 - **Back to defaults** says what it turns off and that games with their own settings keep them.
+- The conflict warning and the errors of a color table use plain words; **SDR above 200%** replaces "SDR look".
 - The message of an unexpected error no longer names an internal error type.
 
 **Plugin**

@@ -219,7 +219,7 @@ pub async fn release_look(look: Look) {
             set_error(
                 spec.error,
                 &format!(
-                    "waiting for gamescope before restoring the {} look",
+                    "waiting for gamescope before restoring the {} colors",
                     spec.label
                 ),
             );
@@ -235,7 +235,7 @@ pub async fn release_look(look: Look) {
             if !x11::write_string_atom(spec.atom, &target).await {
                 set_error(
                     spec.error,
-                    &format!("could not restore the previous {} look", spec.label),
+                    &format!("could not restore the earlier {} colors", spec.label),
                 );
                 return;
             }
@@ -272,7 +272,7 @@ pub async fn commit_look(look: Look, path: &str, slot: u8, value: f64) {
         set_error(
             spec.error,
             &format!(
-                "waiting for gamescope before applying the {} look",
+                "waiting for gamescope before applying the {} colors",
                 spec.label
             ),
         );
@@ -307,7 +307,7 @@ pub async fn commit_look(look: Look, path: &str, slot: u8, value: f64) {
     s.look(look).failures += 1;
     s.set_error(
         spec.error,
-        &format!("could not write the {} LUT to gamescope", spec.label),
+        &format!("could not apply the {} colors", spec.label),
     );
 }
 
@@ -353,7 +353,7 @@ pub async fn reapply_look(look: Look, path: &str, live: Option<String>) {
         set_error(
             spec.error,
             &format!(
-                "waiting for gamescope before applying the {} look",
+                "waiting for gamescope before applying the {} colors",
                 spec.label
             ),
         );
@@ -365,7 +365,7 @@ pub async fn reapply_look(look: Look, path: &str, live: Option<String>) {
     if !x11::write_string_atom(spec.atom, path).await {
         set_error(
             spec.error,
-            &format!("could not reapply the {} LUT to gamescope", spec.label),
+            &format!("could not put the {} colors back", spec.label),
         );
     } else {
         let mut s = st();

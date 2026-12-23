@@ -74,7 +74,7 @@ test('each section and row appears only when its state asks for it', async () =>
   tree = await show(h, { conflict: 'vibrantDeck', sdr_look_error: 'no LUT' });
   assert.ok(titles(tree).includes('Heads up'));
   assert.equal(fields(tree, 'Conflict')[0].props.description, 'vibrantDeck');
-  assert.equal(fields(tree, 'SDR look')[0].props.description, 'no LUT');
+  assert.equal(fields(tree, 'SDR above 200%')[0].props.description, 'no LUT');
 
   tree = await show(h, { external_display: true });
   assert.deepEqual(titles(tree), ['External display', 'Reset', undefined]);
@@ -131,7 +131,7 @@ test('switch advice under an apply error names only controls that are shown', as
   // Docked: no switch is shown.
   assert.doesNotMatch(await advice({ sdr_error: 'x', external_display: true }), /switch the effect off and on/);
   // The panel stopped advertising PQ while an HDR look was applied: only SDR's switch is on screen.
-  const hidden = { sdr_enabled: false, hdr_error: 'could not restore the previous HDR look', hdr_supported: false };
+  const hidden = { sdr_enabled: false, hdr_error: 'could not restore the earlier HDR colors', hdr_supported: false };
   assert.doesNotMatch(await advice(hidden), /switch the effect off and on/);
   assert.deepEqual(toggles((await open(hidden)).render()).map(n => n.props.label), ['Enabled']);
   // An SDR error next to it keeps the advice: that switch is shown.

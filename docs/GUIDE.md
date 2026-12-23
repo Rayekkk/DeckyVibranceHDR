@@ -139,7 +139,7 @@ the official store stay installed, but get no update offers while it is selected
 | Could not load settings | The settings file could not be opened. Resolve the reported file-access problem; the plugin retries loading instead of saving defaults over it. |
 | Settings reset, or settings back at defaults after an update or crash | The old file was not valid settings. It is kept next to the new one as `settings.json.corrupt-<time>` in `~/homebrew/settings/DeckyVibranceHDR/`. |
 | Settings not saved | Check the reported storage/permission error. The current selection may still be active, but it has not been confirmed saved. |
-| Could not apply the setting | Read the SDR, SDR look or HDR error. Allow recovery to retry, then check the applied status. |
+| Could not apply the setting | Read the error for SDR, SDR above 200% (its colour table on standard screens) or HDR. Allow recovery to retry, then check the applied status. |
 | SDR steps above 100% are much stronger or weaker than expected | Your device may use a gamescope display script with its own colour data (see [Supported screens](#supported-screens)). Please report the device and its panel so the mapping can be checked. |
 | Conflict or colours keep changing | Avoid overlapping colour controls such as vibrantDeck. Another tool can overwrite SDR settings or an SDR/HDR colour table; keep one tool controlling the same effect. |
 | The HDR section is missing | Check whether the built-in panel advertises HDR/PQ. This is expected on the standard Legion Go S LCD. |

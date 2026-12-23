@@ -535,7 +535,7 @@ fn a_value_dropped_once_goes_back_quietly_and_a_fight_is_named() {
             watch_tick().await;
             assert_eq!(life.atom(SDR), float(2.0), "strike {strike}");
         }
-        assert!(shown("conflict").contains("keeps overwriting the same SDR setting"));
+        assert_eq!(shown("conflict"), CONFLICT);
         watch_tick().await;
         assert_eq!(shown("conflict"), "", "over once the value stays");
         // switched off after somebody else took over: theirs stays
@@ -558,7 +558,7 @@ fn a_writer_on_another_x_server_is_named_until_it_goes_quiet() {
         assert_eq!(shown("conflict"), "", "a value that only sits there");
         life.server(":1", other(1.2));
         slow_ticks(1).await;
-        assert!(shown("conflict").contains("from a different X server"));
+        assert_eq!(shown("conflict"), CONFLICT);
         slow_ticks(CONFLICT_STRIKES).await;
         assert_eq!(shown("conflict"), "");
     });
@@ -597,7 +597,7 @@ fn a_failed_write_or_build_is_shown_and_made_up_for() {
         hdr_on(1.3).await;
         assert!(!st().b("sdr_applied") && !st().b("generating"));
         assert_eq!(shown("sdr_error"), "could not write SDR to gamescope");
-        assert_eq!(shown("hdr_error"), "could not build the HDR LUT");
+        assert_eq!(shown("hdr_error"), "could not prepare the HDR colors");
         let reason = shown("reason");
         assert!(reason.contains("SDR") && reason.contains("HDR"), "{reason}");
         life.untouched();
@@ -1321,7 +1321,7 @@ fn a_look_switched_off_or_without_its_file_is_not_put_back() {
         life.fail_writes(Some(ATOM_LOOK_PQ));
         both_off().await;
         assert_eq!(life.look(ATOM_LOOK_PQ), ours);
-        let error = "could not restore the previous HDR look";
+        let error = "could not restore the earlier HDR colors";
         assert_eq!(shown("hdr_error"), error);
         life.set(ATOM_LOOK_PQ, text(""));
         life.fail_writes(None);
@@ -1367,7 +1367,7 @@ fn a_look_error_stays_until_the_look_asked_for_is_up() {
         life.fail_writes(Some(ATOM_LOOK_PQ));
         set_hdr_saturation((1.4,)).await.unwrap();
         settle().await;
-        let error = "could not write the HDR LUT to gamescope";
+        let error = "could not apply the HDR colors";
         assert_eq!(shown("hdr_error"), error);
         life.set(ATOM_LOOK_PQ, text(""));
         life.fail_writes(None);
@@ -1380,7 +1380,7 @@ fn a_look_error_stays_until_the_look_asked_for_is_up() {
 
         life.fail_writes(Some(ATOM_LOOK_PQ));
         effects::reassert().await;
-        let error = "could not reapply the HDR LUT to gamescope";
+        let error = "could not put the HDR colors back";
         assert_eq!(shown("hdr_error"), error);
         life.fail_writes(None);
         effects::reassert().await;
@@ -1396,7 +1396,7 @@ fn a_look_refused_twice_waits_for_the_slow_check() {
         st().slow_checks = 0;
         life.fail_writes(Some(ATOM_LOOK_PQ));
         hdr_on(1.3).await;
-        let error = "could not write the HDR LUT to gamescope";
+        let error = "could not apply the HDR colors";
         assert_eq!(shown("hdr_error"), error);
         watch_tick().await; // the one quick retry
         settle().await;

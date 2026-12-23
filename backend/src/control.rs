@@ -907,7 +907,7 @@ async fn build_look(
             s.look(look).failures += 1;
             s.set_error(
                 spec.error,
-                &format!("could not build the {} LUT", spec.label),
+                &format!("could not prepare the {} colors", spec.label),
             );
         }
         return;
@@ -961,6 +961,8 @@ fn retry_pending_looks(only: Option<Look>, quick: bool) {
     }
 }
 
+const CONFLICT: &str = "Another plugin (such as vibrantDeck) keeps changing the same colors. Keep only one of them on.";
+
 /// The warning about a writer on another X server, or "".
 fn foreign_conflict(foreign: Option<Vec<(String, String)>>, slow_tick: bool) -> String {
     let mut s = st();
@@ -969,6 +971,11 @@ fn foreign_conflict(foreign: Option<Vec<(String, String)>>, slow_tick: bool) -> 
             && s.foreign_sdr_seen
                 .as_ref()
                 .is_some_and(|seen| *seen != foreign);
+        if changed && s.foreign_active_ticks == 0 {
+            info!(
+                "{LOG} another program keeps writing the SDR atom on another X server: {foreign:?}"
+            );
+        }
         s.foreign_active_ticks = if changed {
             CONFLICT_STRIKES
         } else {
@@ -979,9 +986,7 @@ fn foreign_conflict(foreign: Option<Vec<(String, String)>>, slow_tick: bool) -> 
     if s.foreign_active_ticks == 0 {
         return String::new();
     }
-    "another plugin is driving the same SDR setting from a different X server (vibrantDeck does) - both writes take \
-     effect and the last one wins, so keep only one enabled"
-        .to_owned()
+    CONFLICT.to_owned()
 }
 
 /// The SDR atom and whether gamescope is still on this display.
@@ -1082,7 +1087,7 @@ async fn watch_once(foreign: Option<Vec<(String, String)>>, sdr: Option<(Option<
     );
     effects::apply_sdr().await;
     if strikes >= CONFLICT_STRIKES {
-        st().set("conflict", "another plugin keeps overwriting the same SDR setting (vibrantDeck does) - keep only one of them enabled");
+        st().set("conflict", CONFLICT);
     }
 }
 

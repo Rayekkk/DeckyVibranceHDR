@@ -259,7 +259,7 @@ const Content: FC = () => {
             <Field label="SDR" description={state.sdr_error} />
           </PanelSectionRow>}
           {state.sdr_look_error && <PanelSectionRow>
-            <Field label="SDR look" description={state.sdr_look_error} />
+            <Field label="SDR above 200%" description={state.sdr_look_error} />
           </PanelSectionRow>}
           {state.hdr_error && <PanelSectionRow>
             <Field label="HDR" description={state.hdr_error} />
