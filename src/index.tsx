@@ -11,12 +11,11 @@ import {
   Router,
   SliderField,
   staticClasses,
-  ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useEffect, useState } from "react";
 import { AboutPage, UpdateChannel, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { Result, settle } from "@rayek/deckykit/frontend/result";
-import { ActionButton, colors, confirmAction, notify, PageHeader, PageShell, SectionLink, statusPlaceholder } from "@rayek/deckykit/frontend/ui";
+import { ActionButton, colors, confirmAction, notify, PageHeader, PageShell, SectionLink, statusPlaceholder, Switch, useKeptState } from "@rayek/deckykit/frontend/ui";
 import { createWriteQueue } from "@rayek/deckykit/frontend/writeQueue";
 
 const NAME = "Decky Vibrance HDR";
@@ -120,10 +119,9 @@ const busy = (state: State | null, problem: string) => !state || !state.ready ||
 // Decky unmounts it while the Quick Access Menu is closed, which stops the polling.
 const Content: FC = () => {
   const [view, setView] = useState(queue.get());
-  const [page, setPage] = useState<"main" | "about">("main");
+  const [page, setPage] = useKeptState<"main" | "about">("page", "main");
   const [left, setLeft] = useState(false);  // About was just closed: its row takes the focus back.
   const [about, setAbout] = useState(installed);
-  const [ownKey, setOwnKey] = useState(0);  // Remounts the toggle when its dialog is cancelled, putting it back.
   const visible = useQuickAccessVisible();
   useEffect(() => {
     let live = true;
@@ -309,14 +307,13 @@ const Content: FC = () => {
         return (
           <PanelSection title="This game">
             <PanelSectionRow>
-              <ToggleField
-                key={ownKey}
+              <Switch
                 label={`Own settings for ${game.name}`}
                 description={why("own", own ? "SDR and HDR changes apply to this game only."
                   : "This game uses your everyday settings.")}
                 checked={own}
-                onChange={on => on ? void setOwn(true, game.appid)
-                  : confirmForget(game.appid, game.name, () => setOwn(false, game.appid), () => setOwnKey(k => k + 1))}
+                onChange={on => on ? setOwn(true, game.appid) : new Promise<unknown>(done =>
+                  confirmForget(game.appid, game.name, () => done(setOwn(false, game.appid)), () => done(null)))}
               />
             </PanelSectionRow>
           </PanelSection>
@@ -326,7 +323,7 @@ const Content: FC = () => {
       {!state.external_display && (
       <PanelSection title="SDR saturation">
         <PanelSectionRow>
-          <ToggleField
+          <Switch
             label="Enabled"
             description={why("sdr-toggle", "Applies to the Steam UI and any game not running in HDR.")}
             checked={state.sdr_enabled}
@@ -380,7 +377,7 @@ const Content: FC = () => {
       {!state.external_display && state.hdr_supported && (
       <PanelSection title="HDR saturation">
         <PanelSectionRow>
-          <ToggleField
+          <Switch
             label="Enabled"
             description={why("hdr-toggle", "Applies only to games actually running in HDR.")}
             checked={state.hdr_enabled}

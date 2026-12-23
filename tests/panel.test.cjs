@@ -162,6 +162,7 @@ test('edits show at once, toggles carry the newest slider value and collapse, re
   sliders(tree)[0].props.onChange(1.6);
   toggles(tree)[0].props.onChange(false);
   toggles(tree)[1].props.onChange(true);
+  h.render();
   all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Back to defaults').props.onClick();
   await settle();
   tree = h.render();
@@ -463,12 +464,12 @@ test('cancelling the dialog keeps the game its settings and puts the toggle back
   await settle();
   const own = toggles(h.render())[0];
   own.props.onChange(false);
+  h.render();
   modals[0].props.onCancel();
   await settle();
   const after = toggles(h.render())[0];
   assert.deepEqual(writes(h), []);
   assert.equal(after.props.checked, true);
-  assert.notEqual(after.key, own.key, 'remounted: the switch had already moved on screen');
 });
 
 test('the reset says what it does and which settings it leaves, and a refused forget shows under its game', async () => {
@@ -530,4 +531,33 @@ test('a refused game report is sent again; a blip, a throwing router and an unlo
   await tick();
   await tick();
   assert.equal(games().length, 2, 'unloaded');
+});
+
+test('a switch whose change was refused goes back to what is true', async () => {
+  const modals = [];
+  for (const [index, scope, call] of [[0, '', 'set_own_settings'], [0, GAME.appid, 'set_own_settings'], [1, '', 'set_sdr_enabled'], [2, '', 'set_hdr_enabled']]) {
+    const before = ok({ game: GAME, scope, games: scope ? { [GAME.appid]: GAME.name } : {} });
+    const h = harness({ keep: KEEP, responses: { get_version: VERSION }, ui: { showModal: m => modals.push(m) } });
+    h.render(); await settle();
+    h.respond('get_state', before); await settle();
+    const shown = () => toggles(h.render())[index].props;
+    const was = shown().checked;
+    shown().onChange(!was); h.render();
+    if (scope) modals.at(-1).props.onOK();
+    await settle();
+    assert.equal(shown().checked, !was, `${shown().label}: moves at once`);
+    h.respond(call, { ...before, ok: false, error: 'No.' }); await settle();
+    assert.equal(shown().checked, was, shown().label);
+  }
+});
+
+test('choosing the update channel, whose menu unmounts the panel, leaves About open', async () => {
+  const h = harness({ keep: ['SectionLink'], responses: { get_version: VERSION } });
+  h.render(); await settle();
+  h.respond('get_state', ok()); await settle();
+  aboutRows(h.render())[0].props.onOpen();
+  find(h.render(), 'DropdownItem', 'Update channel').props.onMenuWillOpen(() => {});
+  h.render();
+  assert.ok(find(h.remount(), 'DropdownItem', 'Update channel'));
+  assert.equal(find(h.remount(), 'DropdownItem', 'Update channel'), undefined, 'opened by the user: the main page');
 });
