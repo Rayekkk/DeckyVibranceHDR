@@ -150,7 +150,7 @@ fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
         .rpc(&rpc, "forget_game", &["appid"], &[], control::forget_game)
         .on_main(move || async move {
             info!("{LOG} startup v{}", boot.version);
-            // The state exists from the start: calls answer from here on, "starting up" until it is.
+            // The state exists from the start: calls answer from here on, "The plugin is starting." until it is.
             ready.set();
             control::main().await;
         })

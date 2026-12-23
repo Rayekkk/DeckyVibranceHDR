@@ -76,9 +76,9 @@ const checkForUpdates = callable<[channel?: UpdateChannel], UpdateCheck>("check_
 const performUpdate = callable<[version: string, channel?: UpdateChannel], UpdateDownload>("perform_update");
 
 /** Shown while a write has not answered; the backend may still be working. */
-const WRITE_PENDING = "Backend write is still pending; waiting for its result";
+const WRITE_PENDING = "The last change has not been answered yet. The panel keeps waiting for it.";
 /** Shown while a read has not answered; Decky replays it, so no second read is sent. */
-const READ_TIMED_OUT = "Error: Backend read timed out";
+const READ_TIMED_OUT = "The plugin's backend has not answered yet. The panel keeps waiting for it.";
 // Quick while the backend is busy or not ready (a LUT build, a reconnect), slow when nothing is moving: the
 // backend itself re-reads the display every 5 s, so a faster poll would only repeat the same answer.
 const POLL_BUSY_MS = 1000;

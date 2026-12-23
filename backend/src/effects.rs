@@ -153,7 +153,7 @@ pub async fn apply_sdr() {
         s.set("sdr_applied", true);
         s.set_error("sdr", "");
     } else {
-        set_error("sdr", "could not write SDR to gamescope");
+        set_error("sdr", "The SDR colors could not be changed.");
     }
 }
 

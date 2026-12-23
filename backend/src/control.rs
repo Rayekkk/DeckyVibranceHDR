@@ -152,7 +152,7 @@ async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Error> {
     }
     if !loaded {
         return Err(Error::refusal(
-            "settings have not loaded; retry after startup",
+            "The settings have not loaded yet. Try again in a moment.",
         ));
     }
     Ok(Some(guard))
@@ -1392,7 +1392,7 @@ pub async fn main() {
         let mut s = st();
         s.disconnected = true;
         s.set("ready", false);
-        s.set("reason", "starting up");
+        s.set("reason", "The plugin is starting.");
         s.panel_cache_key = None;
         s.panel_cache_complete = false;
     }
@@ -1403,7 +1403,7 @@ pub async fn main() {
     {
         let mut s = st();
         s.set("settings_error", "");
-        s.set("reason", "starting up");
+        s.set("reason", "The plugin is starting.");
         for key in KEYS {
             s.set(key, setting(key, &saved));
         }
@@ -1556,8 +1556,8 @@ async fn wait_for_gamescope() -> bool {
                 waited = true;
             }
             let reason = match x11::installed() {
-                true => "waiting for gamescope to come up",
-                false => "xprop is missing; install xorg-xprop",
+                true => "Waiting for Game Mode to start.",
+                false => "The system program xprop is missing, so the plugin cannot change colors.",
             };
             st().set("reason", reason);
             tokio::time::sleep(secs(delay)).await;

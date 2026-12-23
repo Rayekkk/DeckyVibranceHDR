@@ -66,7 +66,7 @@ test('each section and row appears only when its state asks for it', async () =>
   assert.deepEqual(labels(tree).slice(0, 2), ['HDR', 'What happens now']);
   assert.equal(fields(tree, 'What happens now')[0].props.description, 'The plugin retries on its own. '
     + 'If this stays, switch the effect off and on again, and check that Game Mode is running.');
-  tree = await show(h, { sdr_error: 'could not write SDR to gamescope' });
+  tree = await show(h, { sdr_error: 'The SDR colors could not be changed.' });
   assert.deepEqual(labels(tree).slice(0, 2), ['SDR', 'What happens now']);
   tree = await show(h, { settings_error: 'could not save settings: disk full' });
   assert.equal(titles(tree)[0], 'Connection and settings');
@@ -90,10 +90,10 @@ test('each section and row appears only when its state asks for it', async () =>
   tree = await show(h, { ready: false, reason: failure, settings_error: failure, settings_loaded: false });
   assert.deepEqual(labels(tree), ['Could not load settings']);
   assert.deepEqual(aboutRows(tree).map(n => n.props.title), ['About'], 'updates stay reachable while not ready');
-  tree = await show(h, { ready: false, reason: 'waiting for gamescope', settings_error: failure, settings_loaded: false });
+  tree = await show(h, { ready: false, reason: 'Waiting for Game Mode to start.', settings_error: failure, settings_loaded: false });
   assert.deepEqual(labels(tree), ['Plugin not ready', 'Could not load settings']);
-  assert.equal(fields(tree, 'Plugin not ready')[0].props.description, 'waiting for gamescope');
-  tree = await show(h, { ready: false, reason: 'waiting for gamescope', settings_notice: 'kept as x' });
+  assert.equal(fields(tree, 'Plugin not ready')[0].props.description, 'Waiting for Game Mode to start.');
+  tree = await show(h, { ready: false, reason: 'Waiting for Game Mode to start.', settings_notice: 'kept as x' });
   assert.deepEqual(labels(tree), ['Plugin not ready', 'Settings reset']);
   tree = await show(h, { settings_notice: 'The saved settings were damaged, so the last good copy is in use. '
     + 'The damaged file is kept as settings.json.corrupt-1.' });
@@ -179,9 +179,9 @@ test('a refused or failed change is toasted and the backend state shown', async 
   const h = await open({ sdr_saturation: 1.5 });
   sliders(h.render())[0].props.onChange(9);
   await settle();
-  h.respond('set_sdr_saturation', { ok: false, error: 'settings have not loaded; retry after startup', state: { ...baseState, sdr_saturation: 1.5 } });
+  h.respond('set_sdr_saturation', { ok: false, error: 'The settings have not loaded yet. Try again in a moment.', state: { ...baseState, sdr_saturation: 1.5 } });
   await settle();
-  assert.deepEqual(h.toasts.map(t => [t.title, t.body]), [['Decky Vibrance HDR', 'settings have not loaded; retry after startup']]);
+  assert.deepEqual(h.toasts.map(t => [t.title, t.body]), [['Decky Vibrance HDR', 'The settings have not loaded yet. Try again in a moment.']]);
   assert.equal(fields(h.render(), 'Now')[0].props.children, '150%');
   sliders(h.render())[0].props.onChange(1.6);
   await settle();
@@ -195,10 +195,10 @@ test('a refused change says why under its control until that control is used aga
   const refusal = node => all(node).find(n => n.props?.role === 'alert')?.props.children;
   sliders(h.render())[0].props.onChange(9);
   await settle();
-  h.respond('set_sdr_saturation', { ok: false, error: 'settings have not loaded; retry after startup', state: { ...baseState, sdr_saturation: 1.5 } });
+  h.respond('set_sdr_saturation', { ok: false, error: 'The settings have not loaded yet. Try again in a moment.', state: { ...baseState, sdr_saturation: 1.5 } });
   await settle();
   let tree = h.render();
-  assert.equal(refusal(sliders(tree)[0]), 'settings have not loaded; retry after startup');
+  assert.equal(refusal(sliders(tree)[0]), 'The settings have not loaded yet. Try again in a moment.');
   assert.equal(sliders(tree)[0].props.description.props.children[0],
     '100% is neutral; higher values make colors more saturated.', 'the usual description stays above it');
   assert.deepEqual([refusal(sliders(tree)[1]), ...toggles(tree).map(refusal)], [undefined, undefined, undefined],
@@ -210,14 +210,14 @@ test('a refused change says why under its control until that control is used aga
   await settle();
   tree = h.render();
   assert.equal(refusal(toggles(tree)[1]), 'that change was refused');
-  assert.equal(refusal(sliders(tree)[0]), 'settings have not loaded; retry after startup', 'another control keeps its text');
+  assert.equal(refusal(sliders(tree)[0]), 'The settings have not loaded yet. Try again in a moment.', 'another control keeps its text');
 
   all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Back to defaults').props.onClick();
   await settle();
-  h.respond('reset', { ok: false, error: 'settings have not loaded; retry after startup', state: baseState });
+  h.respond('reset', { ok: false, error: 'The settings have not loaded yet. Try again in a moment.', state: baseState });
   await settle();
   assert.equal(refusal(all(h.render()).find(n => n.type === 'ButtonItem' && n.props.children === 'Back to defaults')),
-    'settings have not loaded; retry after startup');
+    'The settings have not loaded yet. Try again in a moment.');
 
   sliders(h.render())[0].props.onChange(1.6);  // the next action on that control clears its text
   await settle();
@@ -263,7 +263,7 @@ test('a failing read says why, a timed-out one too, and a closed panel stops pol
   h.advance(10000);  // that read never answers
   await settle();
   field = find(h.render(), 'Field');
-  assert.deepEqual([field.props.label, field.props.description.props.children], ['Decky Vibrance HDR unavailable', 'Error: Backend read timed out']);
+  assert.deepEqual([field.props.label, field.props.description.props.children], ['Decky Vibrance HDR unavailable', "The plugin's backend has not answered yet. The panel keeps waiting for it."]);
   assert.equal(reads(h), 2, 'Decky replays an unanswered call: no second read');
   h.respond('get_state', ok());
   await settle();
@@ -506,7 +506,7 @@ test('a refused game report is sent again; a blip, a throwing router and an unlo
   const games = () => h.calls.filter(c => c.name === 'set_game').map(c => c.args[0]);
   const tick = async () => { h.advance(2000); await settle(); };
   await settle();
-  h.respond('set_game', { ok: false, error: 'settings have not loaded; retry after startup' });
+  h.respond('set_game', { ok: false, error: 'The settings have not loaded yet. Try again in a moment.' });
   await settle();
   await tick();
   assert.deepEqual(games(), ['', ''], 'the backend was still loading');

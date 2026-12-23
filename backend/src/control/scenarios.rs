@@ -606,7 +606,7 @@ fn a_failed_write_or_build_is_shown_and_made_up_for() {
         sdr_on(2.0).await;
         hdr_on(1.3).await;
         assert!(!st().b("sdr_applied") && !st().b("generating"));
-        assert_eq!(shown("sdr_error"), "could not write SDR to gamescope");
+        assert_eq!(shown("sdr_error"), "The SDR colors could not be changed.");
         assert_eq!(
             shown("hdr_error"),
             "could not prepare the HDR colors: hdr-look-1.cube is not a regular file"
@@ -1095,7 +1095,7 @@ fn a_value_left_by_a_killed_plugin_is_ours_until_a_new_one_is_written() {
             life.fail_writes(Some(SDR));
             start().await;
             assert_eq!(life.atom(SDR), float(2.0));
-            assert_eq!(shown("sdr_error"), "could not write SDR to gamescope");
+            assert_eq!(shown("sdr_error"), "The SDR colors could not be changed.");
             life.fail_writes(None);
             if switched_off {
                 set_sdr_enabled((false, None, None)).await.unwrap();
@@ -1199,7 +1199,7 @@ fn a_plugin_killed_between_its_sdr_writes_leaves_nothing_of_ours() {
                     begin(ours).await;
                     life.fail_writes(Some(atom));
                     effects::apply_sdr().await;
-                    let error = "could not write SDR to gamescope";
+                    let error = "The SDR colors could not be changed.";
                     assert_eq!(shown("sdr_error"), error, "{what}");
                     assert_eq!(life.atom(SDR), float(ours.unwrap_or(0.4)), "{what}");
                     if arrived {
@@ -1412,13 +1412,19 @@ fn what_the_plugin_waits_for_is_named() {
     let life = Life::new("waiting", WIDE);
     life.server(":0", json!({}));
     for (program, reason) in [
-        ("missing", "xprop is missing; install xorg-xprop"),
-        ("xprop", "waiting for gamescope to come up"),
+        (
+            "missing",
+            "The system program xprop is missing, so the plugin cannot change colors.",
+        ),
+        ("xprop", "Waiting for Game Mode to start."),
     ] {
         *x11::PROGRAM.lock().unwrap() = life.text_path(program);
         life.run(async {
             main().await;
-            until("the reason", || shown("reason") != "starting up").await;
+            until("the reason", || {
+                shown("reason") != "The plugin is starting."
+            })
+            .await;
             assert_eq!(shown("reason"), reason);
         });
     }

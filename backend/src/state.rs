@@ -132,7 +132,7 @@ impl PluginState {
         PluginState {
             public: match json!({
                 "ready": false,
-                "reason": "starting up",
+                "reason": "The plugin is starting.",
                 "sdr_enabled": false,
                 "hdr_enabled": false,
                 "sdr_saturation": SAT_DEFAULT,
