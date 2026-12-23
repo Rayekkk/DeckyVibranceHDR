@@ -44,6 +44,8 @@ All notable changes to Decky Vibrance HDR, newest first.
 
 - Stopping the plugin, for example with the console, just as a game started or ended could mix up the everyday settings
   and the game's own.
+- A slider move, a switch or **Back to defaults** used just as a game started or ended could change the everyday
+  settings instead of the game's own, or the other way round.
 
 **Settings**
 

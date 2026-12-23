@@ -61,11 +61,12 @@ interface State {
 }
 
 const getState = callable<[], Result<State>>("get_state");
-const setSdrEnabled = callable<[boolean, number], Result<State>>("set_sdr_enabled");
-const setHdrEnabled = callable<[boolean, number], Result<State>>("set_hdr_enabled");
-const setSdrSaturation = callable<[number], Result<State>>("set_sdr_saturation");
-const setHdrSaturation = callable<[number], Result<State>>("set_hdr_saturation");
-const resetAll = callable<[], Result<State>>("reset");
+// `scope` is the one on screen when the control was used: the backend refuses the change once another one is in use.
+const setSdrEnabled = callable<[on: boolean, saturation: number, scope: string], Result<State>>("set_sdr_enabled");
+const setHdrEnabled = callable<[on: boolean, saturation: number, scope: string], Result<State>>("set_hdr_enabled");
+const setSdrSaturation = callable<[value: number, scope: string], Result<State>>("set_sdr_saturation");
+const setHdrSaturation = callable<[value: number, scope: string], Result<State>>("set_hdr_saturation");
+const resetAll = callable<[scope: string], Result<State>>("reset");
 const setGame = callable<[string, string], Result<State>>("set_game");
 const setOwnSettings = callable<[boolean, string], Result<State>>("set_own_settings");
 const forgetGame = callable<[string], Result<State>>("forget_game");
@@ -83,6 +84,10 @@ const READ_TIMED_OUT = "Error: Backend read timed out";
 // backend itself re-reads the display every 5 s, so a faster poll would only repeat the same answer.
 const POLL_BUSY_MS = 1000;
 const POLL_IDLE_MS = 3000;
+
+/** Slider steps closer together than this are one move. */
+const MOVE_MS = 1000;
+let move = { scope: "", at: -Infinity };
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 // A damaged file brought back from its last good copy is no reset (lutfile::load_settings words both).
@@ -157,18 +162,24 @@ const Content: FC = () => {
   const state = view.state;
   const connectionError = view.slow === "write" ? WRITE_PENDING : view.slow === "read" ? READ_TIMED_OUT : view.error;
 
+  const scope = state?.scope ?? "";
   // Slider moves are shown at once so the control stays responsive; the
   // backend is what decides the value that actually lands.
-  const slide = (key: "sdr_saturation" | "hdr_saturation", set: (v: number) => Promise<Result<State>>) =>
-    (v: number) => queue.write(key, () => set(v), { patch: { [key]: v } });
+  const slide = (key: "sdr_saturation" | "hdr_saturation", set: (v: number, scope: string) => Promise<Result<State>>) =>
+    (v: number) => {
+      // A move that began before a game started or ended was meant for the settings shown then: the rest of it is dropped.
+      const at = Date.now(), late = at - move.at < MOVE_MS && move.scope !== scope;
+      move = { scope: late ? move.scope : scope, at };
+      return late ? undefined : queue.write(key, () => set(v, scope), { patch: { [key]: v } });
+    };
   // A refused change says why under its control until that control is used again (UI.md §5); the toast says it too.
   const why = (key: string, description?: ReactNode) => view.refused[key]
     ? <>{description}<div role="alert" style={{ color: colors.error }}>{view.refused[key]}</div></> : description;
-  const toggle = (half: "sdr" | "hdr", set: (on: boolean, saturation: number) => Promise<Result<State>>) =>
+  const toggle = (half: "sdr" | "hdr", set: (on: boolean, saturation: number, scope: string) => Promise<Result<State>>) =>
     (v: boolean) => {
       // The toggle carries the newest slider value and makes its unsent moves pointless.
       const saturation = queue.get().state?.[`${half}_saturation`] ?? 1;
-      return queue.write(`${half}-toggle`, () => set(v, saturation),
+      return queue.write(`${half}-toggle`, () => set(v, saturation, scope),
         { patch: { [`${half}_enabled`]: v, [`${half}_saturation`]: saturation }, supersedes: [`${half}_saturation`] });
     };
 
@@ -433,7 +444,7 @@ const Content: FC = () => {
             description={why("reset", (state.hdr_supported ? "Turns both effects off and sets both sliders to 100%"
               : "Turns the effect off and sets its slider to 100%") + (state.scope ? ", for this game only."
               : Object.keys(state.games ?? {}).length > 0 ? ". Games with their own settings keep them." : "."))}
-            onClick={() => queue.write("reset", resetAll, {
+            onClick={() => queue.write("reset", () => resetAll(scope), {
               patch: { sdr_enabled: false, hdr_enabled: false, sdr_saturation: 1, hdr_saturation: 1 },
               supersedes: ["sdr_saturation", "hdr_saturation", "sdr-toggle", "hdr-toggle"] })}
           >

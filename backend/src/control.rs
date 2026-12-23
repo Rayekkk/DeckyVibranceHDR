@@ -158,6 +158,18 @@ async fn mutation() -> Result<Option<AsyncGuard<'static, ()>>, Error> {
     Ok(Some(guard))
 }
 
+const GAME_CHANGED: &str = "the running game changed; check the settings and try again";
+
+/// The mutation lock for a change made to `scope`, the settings the panel showed (None: whichever are live): a game may
+/// have started or ended since.
+async fn mutation_in(scope: Option<String>) -> Result<Option<AsyncGuard<'static, ()>>, Error> {
+    let guard = mutation().await?;
+    if guard.is_some() && scope.is_some_and(|scope| scope != st().s("scope")) {
+        return Err(Error::refusal(GAME_CHANGED));
+    }
+    Ok(guard)
+}
+
 /// Seconds of suspend the tests pretend have passed.
 #[cfg(test)]
 pub static SLEPT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -295,9 +307,11 @@ pub async fn get_state((): ()) -> Answer {
     answer()
 }
 
-pub async fn set_sdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answer {
+pub async fn set_sdr_enabled(
+    (enabled, saturation, scope): (bool, Option<f64>, Option<String>),
+) -> Answer {
     let saturation = saturation.map(|v| v.clamp(SDR_MIN, SDR_MAX_WIDE));
-    let Some(_guard) = mutation().await? else {
+    let Some(_guard) = mutation_in(scope).await? else {
         return answer();
     };
     if enabled {
@@ -328,9 +342,11 @@ pub async fn set_sdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answ
     answer()
 }
 
-pub async fn set_hdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answer {
+pub async fn set_hdr_enabled(
+    (enabled, saturation, scope): (bool, Option<f64>, Option<String>),
+) -> Answer {
     let saturation = saturation.map(|v| v.clamp(HDR_MIN, HDR_MAX));
-    let Some(_guard) = mutation().await? else {
+    let Some(_guard) = mutation_in(scope).await? else {
         return answer();
     };
     notice_read();
@@ -361,8 +377,8 @@ pub async fn set_hdr_enabled((enabled, saturation): (bool, Option<f64>)) -> Answ
     answer()
 }
 
-pub async fn set_sdr_saturation((value,): (f64,)) -> Answer {
-    let Some(_guard) = mutation().await? else {
+pub async fn set_sdr_saturation((value, scope): (f64, Option<String>)) -> Answer {
+    let Some(_guard) = mutation_in(scope).await? else {
         return answer();
     };
     let value = value.clamp(SDR_MIN, SDR_MAX_WIDE);
@@ -393,8 +409,8 @@ pub async fn set_sdr_saturation((value,): (f64,)) -> Answer {
     answer()
 }
 
-pub async fn set_hdr_saturation((value,): (f64,)) -> Answer {
-    let Some(_guard) = mutation().await? else {
+pub async fn set_hdr_saturation((value, scope): (f64, Option<String>)) -> Answer {
+    let Some(_guard) = mutation_in(scope).await? else {
         return answer();
     };
     let value = value.clamp(HDR_MIN, HDR_MAX);
@@ -411,8 +427,8 @@ pub async fn set_hdr_saturation((value,): (f64,)) -> Answer {
     answer()
 }
 
-pub async fn reset((): ()) -> Answer {
-    let Some(_guard) = mutation().await? else {
+pub async fn reset((scope,): (Option<String>,)) -> Answer {
+    let Some(_guard) = mutation_in(scope).await? else {
         return answer();
     };
     notice_read();
@@ -469,9 +485,7 @@ pub async fn set_own_settings((enabled, appid): (bool, String)) -> Answer {
         (running, s.games.contains_key(&appid))
     };
     let Some((_, name)) = running.filter(|(id, _)| *id == appid) else {
-        return Err(Error::refusal(
-            "the running game changed; check the settings and try again",
-        ));
+        return Err(Error::refusal(GAME_CHANGED));
     };
     if enabled {
         if !known {

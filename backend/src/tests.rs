@@ -606,6 +606,8 @@ fn calls_take_the_values_the_panel_sends() {
     let refused = call("set_game", &json!(["0123", ""]));
     assert_eq!(refused["error"], "invalid game");
     assert_eq!(refused["state"]["ready"], false, "with the state as it is");
+    let late = call("set_sdr_saturation", &json!([2, "42"]));
+    assert_eq!(late["ok"], false, "no game's settings are in use: {late}");
     clean();
     let before = st().public.clone();
     for (name, args) in [
@@ -618,6 +620,7 @@ fn calls_take_the_values_the_panel_sends() {
         ("set_game", json!([5])),
         ("set_own_settings", json!(["on", "1"])),
         ("forget_game", json!([42])),
+        ("set_sdr_saturation", json!([1, 42])),
         ("reset", json!([1])),
     ] {
         let expected = json!({"ok": false, "error": dk::rpc::UNEXPECTED});
@@ -800,7 +803,9 @@ fn the_screen_is_given_back_on_unload() {
         }
         assert_eq!(st().public["reason"], "ready");
         assert!(!leftover.exists());
-        let state = control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+        let state = control::set_sdr_enabled((true, Some(2.0), None))
+            .await
+            .unwrap();
         assert_eq!(state["state"]["sdr_applied"], true);
         let display = x11::display();
         let sdr = &read()[&display]["GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS"][1];
@@ -809,7 +814,9 @@ fn the_screen_is_given_back_on_unload() {
             &json!((2.0f32).to_bits().to_string()),
             "wide mapping: 200% is 2.0"
         );
-        control::set_hdr_enabled((true, Some(1.3))).await.unwrap();
+        control::set_hdr_enabled((true, Some(1.3), None))
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(1500)).await;
         assert_eq!(st().public["hdr_applied"], true, "{:?}", st().public);
         let look = read()[&display]["GAMESCOPE_COLOR_LOOK_PQ"][1].clone();
@@ -819,7 +826,7 @@ fn the_screen_is_given_back_on_unload() {
         );
         let saved = || machine.json("settings/settings.json")["sdr_saturation"].clone();
         for step in [1.5, 1.6, 1.7] {
-            control::set_sdr_saturation((step,)).await.unwrap();
+            control::set_sdr_saturation((step, None)).await.unwrap();
             tokio::time::sleep(Duration::from_millis(50)).await;
             assert_eq!(saved(), 2.0, "a moving slider is not saved");
         }
@@ -932,7 +939,9 @@ fn a_stop_during_the_first_look_gives_the_old_look_back() {
         false,
         async || {},
         async || {
-            control::set_hdr_enabled((true, Some(1.3))).await.unwrap();
+            control::set_hdr_enabled((true, Some(1.3), None))
+                .await
+                .unwrap();
         },
     );
     if let Some((x11, _)) = stopped {
@@ -949,12 +958,14 @@ fn a_stop_during_a_game_change_keeps_both_sets_of_settings() {
         "2",
         false,
         async || {
-            control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+            control::set_sdr_enabled((true, Some(2.0), None))
+                .await
+                .unwrap();
             let game = ("42".to_owned(), "Game".to_owned());
             control::set_game(game).await.unwrap();
             let own = (true, "42".to_owned());
             control::set_own_settings(own).await.unwrap();
-            control::set_sdr_enabled((false, None)).await.unwrap();
+            control::set_sdr_enabled((false, None, None)).await.unwrap();
         },
         async || {
             let none = (String::new(), String::new());
@@ -979,7 +990,9 @@ fn a_stop_while_the_sdr_value_is_being_marked_leaves_the_value_out() {
         true,
         async || {},
         async || {
-            control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+            control::set_sdr_enabled((true, Some(2.0), None))
+                .await
+                .unwrap();
         },
     );
     if let Some((x11, _)) = stopped {
@@ -1001,7 +1014,9 @@ fn a_stop_during_an_in_flight_sdr_rpc_waits_and_restores_the_atom() {
         true,
         async || {},
         async || {
-            control::set_sdr_enabled((true, Some(2.0))).await.unwrap();
+            control::set_sdr_enabled((true, Some(2.0), None))
+                .await
+                .unwrap();
         },
     );
     if let Some((x11, _)) = stopped {

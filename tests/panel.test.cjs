@@ -154,7 +154,7 @@ test('edits show at once, toggles carry the newest slider value and collapse, re
   await settle();
   h.respond('set_hdr_enabled', ok({ hdr_enabled: false, hdr_saturation: 1.4 }));
   await settle();
-  assert.deepEqual(writes(h), [['set_hdr_saturation', 1.1], ['set_hdr_enabled', false, 1.4]]);
+  assert.deepEqual(writes(h), [['set_hdr_saturation', 1.1, ''], ['set_hdr_enabled', false, 1.4, '']]);
 
   h.calls.length = 0;
   tree = h.render();
@@ -171,7 +171,7 @@ test('edits show at once, toggles carry the newest slider value and collapse, re
   await settle();
   h.respond('reset', ok({ sdr_enabled: false, hdr_enabled: false }));
   await settle();
-  assert.deepEqual(writes(h), [['set_sdr_saturation', 1.2], ['reset']]);
+  assert.deepEqual(writes(h), [['set_sdr_saturation', 1.2, ''], ['reset', '']]);
 });
 
 test('a refused or failed change is toasted and the backend state shown', async () => {
@@ -334,6 +334,49 @@ test('a running game gets the own-settings toggle; off asks before deleting them
   modals[0].props.onOK();
   await settle();
   assert.deepEqual(writes(h)[1], ['set_own_settings', false, GAME.appid]);
+});
+
+test('changes name the settings on screen, and a slider move ends when a game does', async () => {
+  const own = { game: GAME, scope: GAME.appid, games: { [GAME.appid]: GAME.name }, sdr_saturation: 2, hdr_saturation: 1.2 };
+  const h = await open(own);
+  const reset = () => all(h.render()).find(n => n.type === 'ButtonItem' && n.props.children === 'Back to defaults');
+  toggles(h.render())[1].props.onChange(false);
+  await settle();
+  h.respond('set_sdr_enabled', ok(own));
+  await settle();
+  reset().props.onClick();
+  await settle();
+  h.respond('reset', ok(own));
+  await settle();
+  assert.deepEqual(writes(h), [['set_sdr_enabled', false, 2, GAME.appid], ['reset', GAME.appid]]);
+
+  // The game ends in the middle of a drag; the refusal brings the everyday settings to the screen.
+  h.calls.length = 0;
+  const refused = { ok: false, error: 'the running game changed; check the settings and try again', state: { ...baseState, sdr_saturation: 1.5 } };
+  for (const [slider, name, value] of [[0, 'set_sdr_saturation', 2.1], [1, 'set_hdr_saturation', 1.3]]) {
+    sliders(h.render())[slider].props.onChange(value);
+    await settle();
+    h.respond(name, refused);
+    await settle();
+    for (let step = 0; step < 5; ++step) {
+      h.advance(300);
+      await settle();
+      sliders(h.render())[slider].props.onChange(value);
+    }
+    await settle();
+    assert.deepEqual(writes(h), [[name, value, GAME.appid]], 'the rest of the move is not sent');
+    assert.equal(fields(h.render(), 'Now')[0].props.children, '150%');
+    h.advance(1000);
+    await settle();
+    sliders(h.render())[slider].props.onChange(value);  // a new move
+    await settle();
+    assert.deepEqual(writes(h)[1], [name, value, '']);
+    h.respond(name, ok(own));
+    await settle();
+    h.advance(1000);
+    await settle();
+    h.calls.length = 0;
+  }
 });
 
 test('a game with its own settings can be forgotten from the list', async () => {

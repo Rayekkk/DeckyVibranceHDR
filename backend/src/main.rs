@@ -102,31 +102,37 @@ fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
             &rpc,
             "set_sdr_enabled",
             &["enabled"],
-            &[("saturation", json!(null))],
+            &[("saturation", json!(null)), ("scope", json!(null))],
             control::set_sdr_enabled,
         )
         .rpc(
             &rpc,
             "set_hdr_enabled",
             &["enabled"],
-            &[("saturation", json!(null))],
+            &[("saturation", json!(null)), ("scope", json!(null))],
             control::set_hdr_enabled,
         )
         .rpc(
             &rpc,
             "set_sdr_saturation",
             &["value"],
-            &[],
+            &[("scope", json!(null))],
             control::set_sdr_saturation,
         )
         .rpc(
             &rpc,
             "set_hdr_saturation",
             &["value"],
-            &[],
+            &[("scope", json!(null))],
             control::set_hdr_saturation,
         )
-        .rpc(&rpc, "reset", &[], &[], control::reset)
+        .rpc(
+            &rpc,
+            "reset",
+            &[],
+            &[("scope", json!(null))],
+            control::reset,
+        )
         .rpc(
             &rpc,
             "set_game",
