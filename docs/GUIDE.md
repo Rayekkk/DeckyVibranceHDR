@@ -202,7 +202,8 @@ Version 2.0.0 was tested on the Legion Go 2 only, with SteamOS 3.9.10 and Decky 
 game's own settings kept, both sliders, a game running in HDR with its own settings, sleep and wake with and without a
 game, removing the plugin during a change, a crash of the plugin in a game with its own SDR settings, a Decky restart
 and crash, Desktop Mode and back, and a restart of the console. These tests read the gamescope properties the plugin
-sets; the picture itself was not judged by eye.
+sets. I also turned the effect off and on in one SDR game and one HDR game and judged the picture by eye: with the
+effect on, the colors were more vivid and faces did not turn orange.
 
 Some situations were only simulated on that console: docking, also at the start after a crash, by changing the
 gamescope property that reports an external display; a standard-gamut panel, by pointing gamescope's EDID property at
@@ -330,8 +331,9 @@ ZIP as a build artifact; on a tag it also makes a draft release.
 
 **Releasing.** On **Stable** the in-plugin updater looks only at the latest published GitHub
 release; on **Beta** also at the pre-releases tagged `X.Y.Z-pre.N` among the last 10 releases. A release
-needs exactly one asset named `DeckyVibranceHDR-<version>.zip`, whose size and SHA-256 GitHub reports. Versions
-1.0.0 to 1.2.0 also require `lego_updater.py` in that ZIP, so it stays in the package.
+needs exactly one asset named `DeckyVibranceHDR-<version>.zip`, whose size and SHA-256 GitHub reports. The
+updaters of versions 1.1.0 to 1.4.0 also require `vibrance_lut.py` in that ZIP, and those of 1.1.0 to 1.2.0
+`lego_updater.py`, so both stay in the package.
 
 1. Run `npm version <version> --no-git-tag-version` (it updates `package.json` and
    `package-lock.json`), set the same version in `plugin.json` and `backend/Cargo.toml`, run
