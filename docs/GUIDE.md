@@ -198,12 +198,17 @@ I tested version 1.4.0 on these consoles:
 That covers SDR and HDR saturation in games, settings for one game, docking, Decky restarts, sleep and wake, and
 Desktop Mode and back.
 
-Version 2.0.0 was tested on the Legion Go 2 only, with SteamOS 3.9.10 and Decky 4.0.0: the update from 1.4.0 with a
+Version 2.0.0 was tested on the Legion Go 2, with SteamOS 3.9.10 and Decky 4.0.0: the update from 1.4.0 with a
 game's own settings kept, both sliders, a game running in HDR with its own settings, sleep and wake with and without a
 game, removing the plugin during a change, a crash of the plugin in a game with its own SDR settings, a Decky restart
 and crash, Desktop Mode and back, and a restart of the console. These tests read the gamescope properties the plugin
 sets. I also turned the effect off and on in one SDR game and one HDR game and judged the picture by eye: with the
 effect on, the colors were more vivid and faces did not turn orange.
+
+On the Odin 3, with Armada 20261224 and the ARM build of Decky 4.0.0, the plugin runs without emulation. Checked there with
+2.0.0: the update from 1.4.0, both switches and sliders, a game's own SDR settings and the return to the usual ones after
+it, and a Decky restart, also by reading the gamescope properties. Not repeated there with 2.0.0: a game in HDR, docking,
+sleep and judging the picture by eye.
 
 Some situations were only simulated on that console: docking, also at the start after a crash, by changing the
 gamescope property that reports an external display; a standard-gamut panel, by pointing gamescope's EDID property at

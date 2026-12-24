@@ -44,7 +44,7 @@ gamescope restarts.
 | **Plugin loader** | The newest stable [Decky Loader](https://decky.xyz) |
 | **HDR slider** | Shown unless the plugin finds that the screen does not support HDR. The Legion Go S screen does not |
 
-Version 2.0.0 has been tested only on the Legion Go 2 with SteamOS 3.9.10 so far; the Legion Go S and Odin 3 were tested with 1.4.0.
+Version 2.0.0 has been tested on the Legion Go 2 with SteamOS 3.9.10 and, more briefly, on the Odin 3 with Armada 20261224; the Legion Go S was tested with 1.4.0.
 
 Not checked by me: other devices. A user [reported](https://github.com/Rayekkk/DeckyVibranceHDR/issues/1) that SDR and HDR work on the Ally X20.
 
