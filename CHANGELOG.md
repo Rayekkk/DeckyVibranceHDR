@@ -2,7 +2,7 @@
 
 All notable changes to Decky Vibrance HDR, newest first.
 
-## [Unreleased]
+## [2.0.1] - 2026-12-25
 
 ### 🔧 Changed
 
