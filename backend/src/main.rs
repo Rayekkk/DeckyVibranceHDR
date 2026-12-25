@@ -171,6 +171,7 @@ fn plugin(about: Rc<About>, ready: Ready) -> Plugin {
 }
 
 fn main() {
+    dk::plugin::relay_if_asked(); // first: under Decky Loader main runs twice
     // without these folders every path would be relative to wherever the process was started
     let folders = (
         dk::user_home(),
